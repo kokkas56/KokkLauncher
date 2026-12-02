@@ -6,7 +6,9 @@ contextBridge.exposeInMainWorld('kokk',Object.freeze({
  install:()=>ipcRenderer.invoke('install'),
  importPack:()=>ipcRenderer.invoke('import-pack'),
  rollback:()=>ipcRenderer.invoke('rollback'),
- play:()=>ipcRenderer.invoke('play'),
+ play:map=>ipcRenderer.invoke('play',map),
  appUpdate:()=>ipcRenderer.invoke('app-update'),
+ draft:(version,notes)=>ipcRenderer.invoke('developer-draft',version,notes),
+ publish:(version,reviewed)=>ipcRenderer.invoke('developer-publish',version,reviewed),
  onProgress:fn=>{ipcRenderer.on('progress',(_,message)=>fn(String(message)))}
 }));
