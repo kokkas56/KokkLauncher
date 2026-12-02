@@ -94,4 +94,24 @@ async function install(game,stage,records,backup,release,progress){
  catch(e){try{await restore(game,backup,{...state,files:written},false)}catch(r){throw Error(e.message+'; ошибка отката: '+r.message+'; резервная копия: '+backup)}throw e}
  return state;
 }
-module.exports={latest,download,unpack,install,restore,safePath,fileHash,atomicWrite};
+
+// Read-only audit of managed files; never scan or modify unrelated game files.
+async function audit(game,records,progress=()=>{}){
+ if(!Array.isArray(records)||!records.length||records.length>20001)throw Error('Нет полного манифеста установки');
+ const seen=new Set(),issues=[];let checked=0,ok=0;
+ for(const x of records){
+  const rel=x.rel==='gameinfo.gi'?x.rel:safePath(x.rel);
+  const key=rel.toLowerCase();
+  if(seen.has(key)||typeof x.sha!=='string'||!/^[a-f0-9]{64}$/i.test(x.sha))throw Error('Некорректный манифест проверки: '+rel);
+  seen.add(key);
+  try{
+   const target=await assertPlain(game,rel),st=await statMaybe(target);
+   if(!st)issues.push({rel,kind:'missing'});
+   else if(await fileHash(target)!==x.sha.toLowerCase())issues.push({rel,kind:'changed'});
+   else ok++;
+  }catch(e){issues.push({rel,kind:'unreadable'});}
+  checked++;if(checked%25===0||checked===records.length)progress('Проверка '+checked+' / '+records.length);
+ }
+ return {total:records.length,ok,issues};
+}
+module.exports={latest,download,unpack,install,restore,safePath,fileHash,atomicWrite,audit};
