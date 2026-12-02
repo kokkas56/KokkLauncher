@@ -11,10 +11,28 @@ const practice=require('./practice.cjs');
 const mapCatalog=require('./map-catalog.cjs');
 const aiProfile=require('./ai-profile.cjs');
 const telemetry=require('./telemetry.cjs');
+const sessions=require('./private-session.cjs');
 let practiceWatch=null,lanSession=null;
 const LAN_PORT=27015;
 function lanAddresses(){return [...new Set(Object.values(os.networkInterfaces()).flat().filter(x=>x&&!x.internal&&x.family==='IPv4').map(x=>x.address).filter(x=>/^10\.|^192\.168\.|^172\.(1[6-9]|2[0-9]|3[01])\./.test(x)))].sort();}
-async function copyLanInvite(address){if(!lanSession||!lanSession.confirmed||lanSession.game!==game||!lanAddresses().includes(address))throw Error('Нет подтверждённой LAN-сессии или выбранный адрес недоступен.');const r=await exec('tasklist.exe',['/FI','IMAGENAME eq cs2.exe','/FO','CSV','/NH'],{windowsHide:true});if(!/"cs2\.exe"/i.test(r.stdout)){lanSession=null;throw Error('CS2 не запущена.');}clipboard.writeText('password '+lanSession.password+'; connect '+address+':'+LAN_PORT);return {message:'Команда подключения скопирована. Отправь её только приглашённым друзьям.'};}
+async function copyLanInvite(address){
+ if(!lanSession||!lanSession.confirmed||lanSession.game!==game||Date.now()>=lanSession.expires)throw Error('Нет подтверждённой приватной сессии.');
+ if(lanSession.mode==='lan'&&!lanAddresses().includes(address))throw Error('Выбранный локальный адрес недоступен.');
+ if(lanSession.mode==='internet'&&!address)throw Error('Укажи внешний IPv4-адрес хоста.');
+ const r=await exec('tasklist.exe',['/FI','IMAGENAME eq cs2.exe','/FO','CSV','/NH'],{windowsHide:true});
+ if(!/"cs2\.exe"/i.test(r.stdout)){lanSession=null;throw Error('CS2 не запущена.');}
+ clipboard.writeText(sessions.invite(address,lanSession.password,LAN_PORT));
+ return {message:'Команда подключения скопирована. Отправь её только приглашённым друзьям.'};
+}
+async function setSessionMarker(game,mode,password){
+ const parts=['addons','counterstrikesharp','plugins','KokkBridge'];let dir=game;
+ for(const name of parts){dir=path.join(dir,name);const st=await fs.lstat(dir);if(st.isSymbolicLink()||!st.isDirectory())throw Error('Некорректная папка KokkBridge');}
+ const lan=path.join(dir,'kokk_private_lan.txt'),online=path.join(dir,'kokk_private_internet.txt');
+ for(const file of [lan,online]){try{const st=await fs.lstat(file);if(st.isSymbolicLink()||!st.isFile())throw Error('Некорректный файл сессии');await fs.unlink(file);}catch(e){if(e.code!=='ENOENT')throw e;}}
+ if(mode==='lan')await fs.writeFile(lan,'private-lan-v1',{flag:'wx'});
+ if(mode==='internet')await fs.writeFile(online,sessions.internetMarker(password),{flag:'wx'});
+}
+
 const exec=promisify(execFile);
 let win,game='',steam='',latest=null,store={},busy=false,packPoll=null,packCheckError='';
 const progress=m=>{if(win&&!win.isDestroyed())win.webContents.send('progress',m)};
@@ -44,7 +62,7 @@ async function autoGame(){
  return '';
 }
 function current(){return store.games[game]||null}
-async function status(){const mapInventory=await mapCatalog.installedMaps(game);const mapInfo=Object.fromEntries([...new Set([...mapCatalog.catalog.keys(),...mapInventory.ids])].map(id=>[id,mapCatalog.mapInfo(id)]));return {mapInventory,mapInfo,game,installed:current()?.tag||'',latest:latest?.tag||'',notes:latest?.notes||'',packCheckError,lanAddresses:lanAddresses(),lanReady:Boolean(lanSession?.confirmed&&lanSession.game===game),aiProfile:storedProfile(),profileEnabled:store.profileEnabled===true,appVersion:app.getVersion()}}
+async function status(){const mapInventory=await mapCatalog.installedMaps(game);const mapInfo=Object.fromEntries([...new Set([...mapCatalog.catalog.keys(),...mapInventory.ids])].map(id=>[id,mapCatalog.mapInfo(id)]));return {mapInventory,mapInfo,game,installed:current()?.tag||'',latest:latest?.tag||'',notes:latest?.notes||'',packCheckError,lanAddresses:lanAddresses(),lanReady:Boolean(lanSession?.confirmed&&lanSession.game===game&&Date.now()<lanSession.expires),sessionMode:lanSession?.game===game?lanSession.mode:'solo',aiProfile:storedProfile(),profileEnabled:store.profileEnabled===true,appVersion:app.getVersion()}}
 async function assertClosed(){const r=await exec('tasklist.exe',['/FI','IMAGENAME eq cs2.exe','/FO','CSV','/NH'],{windowsHide:true});if(/"cs2\.exe"/i.test(r.stdout))throw Error('Закрой CS2 перед установкой или откатом.')}
 async function exclusive(fn){if(busy)throw Error('Другая операция уже выполняется');busy=true;try{return await fn()}finally{busy=false}}
 function bind(channel,fn){ipcMain.handle(channel,(e,...args)=>{if(!win||e.sender!==win.webContents||e.senderFrame!==win.webContents.mainFrame)throw Error('Недопустимый источник');return fn(...args)})}
@@ -119,26 +137,30 @@ async function rollback(){
 }
 function storedProfile(){try{return aiProfile.validate(store.aiProfile)}catch{return {...aiProfile.presets.active}}}
 async function saveProfile(profile,use){if(typeof use!=='boolean')throw Error('Некорректный режим профиля');const p=aiProfile.validate(profile);const old=store.aiProfile,oldUse=store.profileEnabled;store.aiProfile=p;store.profileEnabled=use;try{await save()}catch(e){store.aiProfile=old;store.profileEnabled=oldUse;throw e}return {message:'Профиль сохранён. Применяется при следующем запуске тренировки.'};}
-async function play(map='de_dust2',privateLan=false){
- if(typeof privateLan!=='boolean')throw Error('Некорректный режим запуска');
+async function play(map='de_dust2',requested='solo'){
+ const sessionMode=sessions.mode(requested),shared=sessionMode!=='solo';
  if(!game||!current())throw Error('Сначала установи сборку через лаунчер.');
  const {mode}=await mapCatalog.validateMap(game,map);
  if(!steam)throw Error('Steam не найден.');
  await assertClosed();
  if(practiceWatch)practiceWatch.abort();
  lanSession=null;
- if(privateLan&&!lanAddresses().length)throw Error('Не найден локальный IPv4-адрес.');
- const dir=path.join(game,'addons','counterstrikesharp','plugins','KokkBridge');
- const marker=path.join(dir,'kokk_private_lan.txt');
- const password=privateLan?crypto.randomBytes(9).toString('hex'):null;
- if(privateLan){const a=await dialog.showMessageBox(win,{type:'warning',buttons:['Создать приватную LAN-сессию','Отмена'],defaultId:1,cancelId:1,message:'Экспериментальный LAN-режим',detail:'Только доверенная локальная сеть. Сервер без VAC, с паролем. Требуется KokkBridge 1.9.4-lan-dev или новее. Подключение из интернета не гарантируется.'});if(a.response!==0)return {message:'Отменено'};await fs.writeFile(marker,'private-lan-v1',{flag:'w'});lanSession={game,password,confirmed:false};}else{await fs.rm(marker,{force:true});}
+ if(sessionMode==='lan'&&!lanAddresses().length)throw Error('Не найден локальный IPv4-адрес.');
+ const password=shared?sessions.password():null;
+ if(shared){const online=sessionMode==='internet';
+  const a=await dialog.showMessageBox(win,{type:'warning',buttons:['Создать приватную сессию','Отмена'],defaultId:1,cancelId:1,message:online?'Экспериментальный интернет-режим':'Приватная LAN-тренировка',detail:online?'Только доверенные друзья. Сервер без VAC, с паролем, sv_cheats 1. Нужен KokkBridge 2.0.0-rc1. Внешний IPv4 и доступный UDP-порт 27015 необходимы; при CGNAT прямое подключение может не работать. Публичное размещение и автоматическое открытие портов не выполняются.':'Только доверенная локальная сеть. Сервер без VAC, с паролем. Доступность проверяется с другом.'});
+  if(a.response!==0)return {message:'Отменено'};
+ }
+ await setSessionMarker(game,sessionMode,password);
+ if(shared)lanSession={game,password,mode:sessionMode,confirmed:false,expires:Date.now()+12*60*60*1000};
  const watch=new AbortController();practiceWatch=watch;const since=Date.now();
- const child=spawn(path.join(steam,'steam.exe'),['-applaunch','730','-insecure','-maxplayers_override','32','+sv_lan','1',...(privateLan?['-port',String(LAN_PORT),'+sv_password',password]:[]),'+game_type',mode[0],'+game_mode',mode[1],'+map',map,'+sv_cheats','1','+exec_async','fenix_kokk'],{detached:true,stdio:'ignore'});
- try{await new Promise((resolve,reject)=>{child.once('spawn',resolve);child.once('error',reject)});}catch(e){lanSession=null;if(privateLan)await fs.rm(marker,{force:true}).catch(()=>{});throw e;}child.unref();
+ const child=spawn(path.join(steam,'steam.exe'),['-applaunch','730','-insecure','-maxplayers_override','32','+sv_lan',sessionMode==='internet'?'0':'1',...(shared?['-port',String(LAN_PORT),'+sv_password',password]:[]),'+game_type',mode[0],'+game_mode',mode[1],'+map',map,'+sv_cheats','1','+exec_async','fenix_kokk'],{detached:true,stdio:'ignore'});
+ try{await new Promise((resolve,reject)=>{child.once('spawn',resolve);child.once('error',reject)});}catch(e){lanSession=null;await setSessionMarker(game,'solo',null).catch(()=>{});throw e;}child.unref();
  const isRunning=async()=>{const r=await exec('tasklist.exe',['/FI','IMAGENAME eq cs2.exe','/FO','CSV','/NH'],{windowsHide:true});return /"cs2\.exe"/i.test(r.stdout);};
- practice.activate({game,map,since,progress,signal:watch.signal,isRunning,privateLan,profile:store.profileEnabled===true?storedProfile():null,onConfirmed:()=>{if(privateLan&&lanSession?.game===game&&!watch.signal.aborted){lanSession.confirmed=true;if(win&&!win.isDestroyed())win.webContents.send('pack-status');}}}).catch(e=>progress('ИИ: не подтверждён. '+e.message));
- return {message:(privateLan?'Приватная LAN-карта ':'Локальная карта ')+map+' — ожидаем подтверждения FENIX и Kokk.'};
+ practice.activate({game,map,since,progress,signal:watch.signal,isRunning,sessionMode,profile:store.profileEnabled===true?storedProfile():null,onConfirmed:()=>{if(shared&&lanSession?.game===game&&!watch.signal.aborted){lanSession.confirmed=true;if(win&&!win.isDestroyed())win.webContents.send('pack-status');}}}).catch(e=>progress('ИИ: не подтверждён. '+e.message));
+ return {message:(shared?'Приватная '+(sessionMode==='internet'?'интернет':'LAN')+'-сессия ':'Локальная карта ')+map+' — ожидаем подтверждения FENIX и Kokk.'};
 }
+
 const PACK_REPO='kokkas56/KokkFenix-pack';
 function tagFor(version){if(typeof version!=='string'||version.length>40||!/^\d+\.\d+\.\d+$/.test(version))throw Error('Укажи версию в формате 1.9.2');return 'pack-'+version;}
 async function ghOwner(){
