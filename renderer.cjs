@@ -1,7 +1,7 @@
 const $=id=>document.getElementById(id);
 let busy=false,selectedMap='de_dust2',inventory={known:false,ids:[]},firstMapScan=true;
 function cards(){return [...document.querySelectorAll('[data-map]')];}
-function mapTeamLabel(info){if(!info?.teams)return 'Размер не проверен';const [lo,hi]=info.teams;return lo===hi?'Рек. '+lo+' × '+lo:'Рек. '+lo+'×'+lo+'–'+hi+'×'+hi;}
+function mapTeamLabel(info){if(!info?.teams)return 'Размер не проверен';const [lo,hi]=info.teams;return lo===hi?'Рек. '+lo+'×'+lo+' · '+(lo*2)+' игр.':'Рек. '+(lo*2)+'–'+(hi*2)+' игроков';}
 function decorateMap(b,info){
  if(!info)return;
  b.querySelector('span').textContent=info.name;
