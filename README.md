@@ -20,3 +20,7 @@ Screenshots supplied for CS2 projects by https://github.com/ghostcap-gaming/cs2-
 Local practice activation waits for a fresh KokkBridge runtime log with a ready, single-human LAN gate, then sends one `all` request using the existing plugin file interface. The UI reports confirmation only when the plugin logs success. Manual activation is the fallback; no multiplayer restrictions are changed.
 
 Map selection includes a searchable catalog, filters for defusal/hostage/Arms Race, and locally discovered standalone map VPKs. Missing maps are marked unavailable when the local inventory can be recognized. Workshop-specific launch support is not included. Arms Race uses its native mode; full training compatibility remains experimental.
+
+## Experimental launch profiles
+
+The AI tab saves an opt-in launch profile locally. Available presets: active, balanced and quiet. Parameters are chat, chat pace, public banter, Russian names, retaliation (0 or 2–8 seconds), ping mode, teammate support, defense sectors, adaptation and tactical intensity. Changes apply on the next launch only. Requires KokkBridge 1.9.5-profile-dev or later; turn off the custom profile for older plugins. The launcher sends only a bounded `profile-v1` request via the local plugin request file and waits for a matching acknowledgement; it does not report success from the older full-preset acknowledgement alone. The server plugin and real CS2 gameplay require separate compilation and testing. No stable release is authorized by this branch.
