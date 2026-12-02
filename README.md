@@ -1,6 +1,12 @@
-# KokkLauncher 0.3.0-rc.1
+# KokkLauncher 0.3.0-rc.2
 
 Windows x64, private CS2 training. This is an unreleased release candidate. No matchmaking use.
+
+## RC.2 reliability changes
+
+- Integrity audit now checks that MetaMod is enabled in gameinfo.gi without requiring an exact hash for the Steam-managed file. If Steam resets the entry, practice launch is blocked with a repair instruction; the existing repair action reinstates it.
+- New backups record pre-install SHA-256. Rollback checks all backups before modifying game files, uses disk snapshots and attempts to undo a partial rollback on write errors. Old backups without recorded hashes remain compatible but cannot provide the same corruption check. This is not power-loss recovery; do not start CS2 during an update or rollback.
+- Regression tests cover Steam reset/repair and corrupted backup rejection. The server plugin remains 2.0.0-rc1; Windows and CS2 runtime validation are still required.
 
 ## Included
 
