@@ -29,7 +29,16 @@ function updateMap(){
  $('play').disabled=busy||!lastStatus.game||!lastStatus.installed||selected?.dataset.available==='no'||profileDirty;
 }
 let lastStatus={};
-function renderLan(s){const select=$('lanAddress'),old=select.value;select.replaceChildren();for(const address of s.lanAddresses||[]){const o=document.createElement('option');o.value=address;o.textContent=address;select.append(o);}if([...select.options].some(o=>o.value===old))select.value=old;$('lanInvite').hidden=!$('privateLan').checked&&!s.lanReady;$('copyLanInvite').disabled=busy||!s.lanReady||!select.value;$('lanState').textContent=s.lanReady?'ИИ подтверждён. Сетевую доступность проверь с другом.':'Команда доступна после подтверждения полного пресета ИИ.';$('play').textContent=$('privateLan').checked?'▶　 СОЗДАТЬ LAN-ТРЕНИРОВКУ':'▶　 ИГРАТЬ ЛОКАЛЬНО';}
+function renderLan(s){
+ const select=$('lanAddress'),old=select.value;select.replaceChildren();for(const address of s.lanAddresses||[]){const o=document.createElement('option');o.value=address;o.textContent=address;select.append(o);}if([...select.options].some(o=>o.value===old))select.value=old;
+ const chosen=$('sessionMode').value,active=s.lanReady?s.sessionMode:chosen,online=active==='internet';
+ $('lanInvite').hidden=chosen==='solo'&&!s.lanReady;
+ $('lanAddressBox').hidden=online;$('internetAddressBox').hidden=!online;
+ $('copyLanInvite').disabled=busy||!s.lanReady||!(online?$('internetAddress').value.trim():select.value);
+ $('lanState').textContent=s.lanReady?'ИИ подтверждён. Сетевую доступность проверь с другом.':'Команда доступна после подтверждения ИИ и режима сессии.';
+ $('play').textContent=chosen==='solo'?'▶　 ИГРАТЬ ЛОКАЛЬНО':chosen==='lan'?'▶　 СОЗДАТЬ LAN-ТРЕНИРОВКУ':'▶　 СОЗДАТЬ ПРИВАТНУЮ ИНТЕРНЕТ-СЕССИЮ';
+}
+
 function renderMaps(s){
  lastStatus=s;inventory=s.mapInventory||{known:false,ids:[]};
  for(const id of inventory.ids){if(cards().some(b=>b.dataset.map===id))continue;const b=document.createElement('button');b.type='button';b.className='map-card';b.dataset.map=id;const span=document.createElement('span');span.textContent=id.slice(3).replaceAll('_',' ');b.append(span);$('mapCards').append(b);}
@@ -89,9 +98,10 @@ for(const b of document.querySelectorAll('[data-tab]'))b.addEventListener('click
 function render(s){$('gameStatus').textContent=s.game?'Найдено ✓':'Не найдено';$('folder').textContent=s.game||'CS2 не найдена';$('version').textContent=s.installed||'Не установлена';$('release').textContent=(s.packCheckError?'Ошибка проверки: '+s.packCheckError+'\n':'')+(s.latest?(s.latest===s.installed?'Актуальная версия: ':'Доступно: ')+s.latest+'\n'+(s.notes||''):s.packCheckError?'Статус релиза неизвестен':'Нет опубликованной стабильной сборки');$('appVersion').textContent='Лаунчер '+(s.appVersion||'');$('install').disabled=busy||!s.game||!s.latest;$('play').disabled=busy||!s.game||!s.installed;$('importPack').disabled=busy||!s.game;$('rollback').disabled=busy||!s.installed;$('audit').disabled=busy||!s.installed;$('repair').disabled=busy||!s.installed;$('diagnose').disabled=busy||!s.game;$('publish').disabled=busy||!$('reviewed').checked;initProfile(s);renderMaps(s);renderLan(s);}
 async function run(fn){if(busy)return;busy=true;for(const b of document.querySelectorAll('button'))b.disabled=true;try{const result=await fn();if(result&&result.message)$('log').textContent=result.message;}catch(e){$('log').textContent=e.message;}finally{busy=false;for(const b of document.querySelectorAll('button'))b.disabled=false;try{render(await window.kokk.status());}catch(e){$('log').textContent=e.message;}}}
 for(const id of ['choose','check','install','importPack','rollback','audit','repair','diagnose','appUpdate'])$(id).onclick=()=>run(()=>window.kokk[id]());
-$('privateLan').onchange=()=>renderLan(lastStatus);
-$('play').onclick=()=>run(()=>window.kokk.play(selectedMap,$('privateLan').checked));
-$('copyLanInvite').onclick=()=>run(()=>window.kokk.copyLanInvite($('lanAddress').value));
+$('sessionMode').onchange=()=>renderLan(lastStatus);
+$('internetAddress').oninput=()=>renderLan(lastStatus);
+$('play').onclick=()=>run(()=>window.kokk.play(selectedMap,$('sessionMode').value));
+$('copyLanInvite').onclick=()=>run(()=>window.kokk.copyLanInvite(lastStatus.sessionMode==='internet'?$('internetAddress').value:$('lanAddress').value));
 $('inspectRelease').onclick=()=>run(()=>window.kokk.inspectRelease($('releaseVersion').value));
 $('draft').onclick=()=>run(()=>window.kokk.draft($('releaseVersion').value,$('releaseNotes').value));
 $('publish').onclick=()=>run(()=>window.kokk.publish($('releaseVersion').value,$('reviewed').checked));
