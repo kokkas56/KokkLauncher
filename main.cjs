@@ -44,11 +44,12 @@ async function assertClosed(){const r=await exec('tasklist.exe',['/FI','IMAGENAM
 async function exclusive(fn){if(busy)throw Error('Другая операция уже выполняется');busy=true;try{return await fn()}finally{busy=false}}
 function bind(channel,fn){ipcMain.handle(channel,(e,...args)=>{if(!win||e.sender!==win.webContents||e.senderFrame!==win.webContents.mainFrame)throw Error('Недопустимый источник');return fn(...args)})}
 async function check(){latest=await pack.latest();return {message:latest?'Доступна версия '+latest.tag:'Первый релиз сборки ещё не опубликован.'}}
-async function runInstall(local=null){
+async function runInstall(local=null,repair=false){
  if(!game||(!latest&&!local))throw Error('Выбери CS2 и проверь обновления.');
  await assertClosed();
  const release=local?{tag:'local-'+(await pack.fileHash(local)).slice(0,12)}:latest;
- const answer=await dialog.showMessageBox(win,{type:'question',buttons:['Установить','Отмена'],defaultId:0,cancelId:1,message:'Установить '+release.tag+'?',detail:'Сборка для частной тренировки. Изменённые файлы будут сохранены в резервную копию.'});
+ if(repair&&current()?.tag!==release.tag)throw Error('Для восстановления нужна точно установленная версия. Используй исходный ZIP или обновление отдельно.');
+ const answer=await dialog.showMessageBox(win,{type:'question',buttons:['Установить','Отмена'],defaultId:0,cancelId:1,message:(repair?'Восстановить ':'Установить ')+release.tag+'?',detail:'Изменённые файлы, включая настройки, будут сохранены в резервную копию и заменены файлами из пакета.'});
  if(answer.response!==0)return {message:'Отменено'};
  const temp=await fs.mkdtemp(path.join(os.tmpdir(),'KokkLauncher-'));const prev=current();
  const backup=path.join(app.getPath('userData'),'backups',crypto.randomUUID());
@@ -57,11 +58,42 @@ async function runInstall(local=null){
   if(local){const st=await fs.stat(local);if(!st.isFile()||st.size<1||st.size>1024*1024*1024)throw Error('Некорректный размер ZIP');await fs.copyFile(local,archive);}else await pack.download(release,archive,progress);progress('Проверка файлов…');
   const records=await pack.unpack(archive,stage);await assertClosed();
   const result=await pack.install(game,stage,records,backup,release,progress);
-  if(!result.files.length&&prev?.tag===release.tag)return {message:'Уже установлена актуальная версия.'};
-  store.games[game]={tag:release.tag,backup,previous:prev};
+  if(!result.files.length&&prev?.tag===release.tag){
+   store.games[game]={...prev,manifest:records};try{await save()}catch(e){store.games[game]=prev;throw e}finally{await fs.rm(backup,{recursive:true,force:true}).catch(()=>{})}
+   return {message:'Файлы уже соответствуют пакету. Манифест проверки сохранён.'};
+  }
+  store.games[game]={tag:release.tag,backup,previous:prev,manifest:records};
   try{await save()}catch(e){await pack.restore(game,backup,result);if(prev)store.games[game]=prev;else delete store.games[game];throw e}
   return {message:'Установлено: '+release.tag};
  }finally{await fs.rm(temp,{recursive:true,force:true}).catch(()=>{})}
+}
+async function auditInstall(){
+ const old=current();if(!game||!old)throw Error('Нет установки через лаунчер.');
+ await assertClosed();
+ if(!old.manifest)return {message:'Для этой старой установки нет полного манифеста. Установи исходный ZIP той же версии или обнови сборку, чтобы включить полную проверку.'};
+ const r=await pack.audit(game,old.manifest,progress);
+ const labels={missing:'нет файла',changed:'изменён',unreadable:'недоступен'};
+ const detail=r.issues.slice(0,30).map(x=>labels[x.kind]+': '+x.rel).join('\n');
+ return {message:'Целостность: '+r.ok+' из '+r.total+' файлов совпадают. '+r.issues.length+' отклонений.'+(detail?'\n'+detail:'')+(r.issues.length>30?'\nЕщё '+(r.issues.length-30)+' отклонений.':'')+(r.issues.length?'\nИзменения конфигов могут быть намеренными. Восстановление выполняется отдельно.':'')};
+}
+async function repairInstall(){
+ if(!current())throw Error('Нет установленной сборки.');
+ await assertClosed();
+ if(latest&&latest.tag===current().tag)return runInstall(null,true);
+ const a=await dialog.showOpenDialog(win,{properties:['openFile'],filters:[{name:'Исходный ZIP установленной версии',extensions:['zip']}]});
+ if(a.canceled)return {message:'Отменено'};
+ // Local installations are identified by archive hash, not by user-supplied version strings.
+ return runInstall(a.filePaths[0],true);
+}
+async function diagnose(){
+ if(!game)throw Error('CS2 не найдена.');
+ const required=['gameinfo.gi','cfg/fenix_kokk.cfg','addons/counterstrikesharp/plugins/KokkBridge/KokkBridge.dll','addons/BotController/bin/win64/botcontroller.dll'];
+ const lines=['CS2: найдена','Steam: '+(steam?'найден':'не найден'),'Установка: '+(current()?.tag||'не зарегистрирована')];
+ for(const rel of required){try{const st=await fs.lstat(path.join(game,rel));lines.push((st.isFile()&&!st.isSymbolicLink()?'Есть: ':'Некорректный файл: ')+rel)}catch(e){lines.push((e.code==='ENOENT'?'Нет: ':'Недоступен: ')+rel)}}
+ try{const r=await exec('tasklist.exe',['/FI','IMAGENAME eq cs2.exe','/FO','CSV','/NH'],{windowsHide:true});lines.push('CS2 запущена: '+(/"cs2\\.exe"/i.test(r.stdout)?'да':'нет'))}catch{lines.push('Процесс CS2: не удалось проверить')}
+ try{const st=await fs.lstat(path.join(game,'addons','counterstrikesharp','plugins','KokkBridge','kokk_runtime.log'));lines.push(st.isFile()&&!st.isSymbolicLink()?'Журнал KokkBridge обновлён: '+st.mtime.toISOString():'Журнал KokkBridge: некорректный файл')}catch{lines.push('Журнал KokkBridge: недоступен')}
+ lines.push('Наличие файлов не подтверждает работу ИИ. Подтверждение появляется после запуска карты.');
+ return {message:lines.join('\n')};
 }
 async function rollback(){
  const old=current();if(!old)throw Error('Нет установки для отката.');
@@ -139,6 +171,9 @@ app.whenReady().then(async()=>{
  bind('install',()=>exclusive(()=>runInstall()));
  bind('import-pack',()=>exclusive(async()=>{const a=await dialog.showOpenDialog(win,{properties:['openFile'],filters:[{name:'Kokk Fenix ZIP',extensions:['zip']}]});if(a.canceled)return {message:'Отменено'};return runInstall(a.filePaths[0]);}));
  bind('rollback',()=>exclusive(rollback));
+ bind('audit',()=>exclusive(auditInstall));
+ bind('repair',()=>exclusive(repairInstall));
+ bind('diagnose',()=>exclusive(diagnose));
  bind('play',map=>exclusive(()=>play(map)));
  bind('developer-draft',(version,notes)=>exclusive(()=>developerDraft(version,notes)));
  bind('developer-publish',(version,reviewed)=>exclusive(()=>developerPublish(version,reviewed)));
