@@ -11,7 +11,17 @@ async function installedMaps(game){
   return {known:ids.includes('de_dust2')||ids.includes('de_mirage'),ids};
  }catch(e){if(e.code==='ENOENT'||e.code==='EACCES'||e.code==='EPERM')return {known:false,ids:[]};throw e;}
 }
-function mapName(id){return catalog.get(id)||id.slice(3).split('_').map(x=>x[0].toUpperCase()+x.slice(1)).join(' ');}
+const customNames={ar_shoots_night:'Shoots Night',de_shoots_night:'Shoots Night',de_ancient_night:'Ancient Night',de_cbble:'Cobblestone',de_debris:'Debris',de_eldorado:'Eldorado'};
+function mapName(id){return catalog.get(id)||customNames[id]||id.slice(3).split('_').filter(Boolean).map(x=>x[0].toUpperCase()+x.slice(1)).join(' ');}
+function mapInfo(id){
+ const night=/_night$/.test(id),base=id.replace(/_night$/,'');
+ const preview=night&&catalog.has(base)?base:null;
+ const standard=catalog.has(id)||Boolean(preview);
+ const mode=id.startsWith('ar_')?'ar':id.startsWith('cs_')?'cs':'de';
+ // Recommendations are UI suggestions, not verified map spawn counts or limits.
+ const teams=standard?(mode==='ar'?(base==='ar_pool_day'?[2,5]:[3,5]):[5,5]):null;
+ return {name:mapName(id),night,mode,preview,teams,verifiedLimit:null};
+}
 function modeFor(id){return id.startsWith('ar_')?['1','0']:['0','1'];}
 async function validateMap(game,id){
  if(!validId(id))throw Error('Недопустимое название карты');
@@ -20,4 +30,4 @@ async function validateMap(game,id){
  if(inv.known&&!inv.ids.includes(id))throw Error('Карта не найдена в установленной CS2: '+id);
  return {mode:modeFor(id),name:mapName(id)};
 }
-module.exports={catalog,validId,installedMaps,mapName,modeFor,validateMap};
+module.exports={catalog,validId,installedMaps,mapName,modeFor,validateMap,mapInfo};
