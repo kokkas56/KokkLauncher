@@ -71,18 +71,65 @@ async function assertPlain(root,rel){
  return cur;
 }
 async function atomicWrite(dest,data){const tmp=dest+'.kokk-'+crypto.randomUUID()+'.tmp';try{await fs.writeFile(tmp,data,{flag:'wx'});await fs.rename(tmp,dest)}finally{await fs.rm(tmp,{force:true}).catch(()=>{})}}
+function hasMetamod(text){
+ return /^\s*"?Game"?[ \t]+"?csgo[\\/]addons[\\/]metamod"?[ \t]*(?:\/\/[^\r\n]*)?\r?$/im.test(text);
+}
+async function metamodStatus(game){
+ try{
+  const file=await assertPlain(game,'gameinfo.gi'),data=await fs.readFile(file),str=data.toString('utf8');
+  if(!Buffer.from(str,'utf8').equals(data))return 'unreadable';
+  return hasMetamod(str)?'ok':'inactive';
+ }catch(e){return e.code==='ENOENT'?'missing':'unreadable';}
+}
 async function patchGameInfo(game){
  const file=await assertPlain(game,'gameinfo.gi');const old=await fs.readFile(file);
  const text=old.toString('utf8');if(!Buffer.from(text,'utf8').equals(old))throw Error('Неподдерживаемая кодировка gameinfo.gi');
- if(/^\s*Game\s+"?csgo[\\/]addons[\\/]metamod"?[ \t]*(?:\/\/[^\r\n]*)?\r?$/im.test(text))return null;
+ if(hasMetamod(text))return null;
  const matches=[...text.matchAll(/^(\s*"?SearchPaths"?\s*\{)[ \t]*(\r?\n)/gim)];
  if(matches.length!==1)throw Error('Не удалось безопасно найти SearchPaths');
  const m=matches[0],at=m.index+m[0].length;return Buffer.from(text.slice(0,at)+'\t\t\tGame\tcsgo/addons/metamod'+m[2]+text.slice(at),'utf8');
 }
 async function restore(game,backup,state,verify=true){
- if(state.game!==game)throw Error('Резервная копия относится к другой папке');
- for(const x of state.files){const rel=x.rel==='gameinfo.gi'?x.rel:safePath(x.rel);const target=await assertPlain(game,rel);const s=await statMaybe(target);if(verify&&(x.removed?!!s:(!s||await fileHash(target)!==x.sha)))throw Error('Файл изменён после установки: '+rel);if(x.existed&&!await statMaybe(path.join(backup,rel)))throw Error('Нет резервной копии: '+rel)}
- for(const x of [...state.files].reverse()){const target=await assertPlain(game,x.rel);if(x.existed)await atomicWrite(target,await fs.readFile(path.join(backup,x.rel)));else await fs.rm(target,{force:true})}
+ if(state.game!==game||!Array.isArray(state.files)||state.files.length>20001)throw Error('Некорректная резервная копия');
+ const seen=new Set(),plan=[];
+ // Read and validate every backup before changing any game file. Old backups
+ // have no beforeSha; those remain readable for compatibility.
+ for(const x of state.files){
+  const rel=x.rel==='gameinfo.gi'?x.rel:safePath(x.rel),key=rel.toLowerCase();
+  if(seen.has(key)||typeof x.existed!=='boolean'||!(/^[a-f0-9]{64}$/i.test(x.sha||'')))throw Error('Некорректный журнал отката: '+rel);
+  seen.add(key);
+  const target=await assertPlain(game,rel),st=await statMaybe(target);
+  const current=st?await fs.readFile(target):null;
+  if(verify&&(x.removed?!!st:(!st||hash(current)!==x.sha)))throw Error('Файл изменён после установки: '+rel);
+  let old=null;
+  if(x.existed){
+   const src=await assertPlain(backup,rel);
+   old=await fs.readFile(src);
+   if(x.beforeSha!==undefined&&(!/^[a-f0-9]{64}$/i.test(x.beforeSha)||hash(old)!==x.beforeSha))throw Error('Повреждена резервная копия: '+rel);
+  }
+  plan.push({rel,target,current,old});
+ }
+ const done=[];
+ try{
+  for(const x of [...plan].reverse()){
+   await assertPlain(game,x.rel);
+   // Refuse a concurrent modification between validation and write.
+   const st=await statMaybe(x.target);
+   if(x.current===null?!!st:(!st||await fileHash(x.target)!==hash(x.current)))throw Error('Файл изменился во время отката: '+x.rel);
+   if(x.old===null)await fs.rm(x.target,{force:true});
+   else await atomicWrite(x.target,x.old);
+   done.push(x);
+   if(x.old!==null&&await fileHash(x.target)!==hash(x.old))throw Error('Ошибка проверки отката: '+x.rel);
+  }
+ }catch(e){
+  const failed=[];
+  for(const x of done.reverse()){
+   try{await assertPlain(game,x.rel);if(x.current===null)await fs.rm(x.target,{force:true});else await atomicWrite(x.target,x.current);}
+   catch(r){failed.push(x.rel+': '+r.message);}
+  }
+  if(failed.length)throw Error(e.message+'; не удалось отменить частичный откат: '+failed.join('; '));
+  throw e;
+ }
 }
 async function install(game,stage,records,backup,release,progress,previousRecords=[]){
  const changes=[];for(const x of records){const target=await assertPlain(game,x.rel);const s=await statMaybe(target);if(s&&await fileHash(target)===x.sha)continue;changes.push({...x,existed:!!s})}
@@ -102,7 +149,7 @@ async function install(game,stage,records,backup,release,progress,previousRecord
  }
  const patch=await patchGameInfo(game);if(patch){await fs.writeFile(path.join(stage,'gameinfo.gi'),patch);changes.push({rel:'gameinfo.gi',sha:hash(patch),existed:true})}
  await fs.mkdir(backup,{recursive:true});const state={game,tag:release.tag,files:changes,preserved};
- for(const x of changes){if(!x.existed)continue;const dest=path.join(backup,x.rel);await fs.mkdir(path.dirname(dest),{recursive:true});await fs.copyFile(path.join(game,x.rel),dest)}
+ for(const x of changes){if(!x.existed)continue;const dest=path.join(backup,x.rel);await fs.mkdir(path.dirname(dest),{recursive:true});await fs.copyFile(path.join(game,x.rel),dest);x.beforeSha=await fileHash(dest)}
  await fs.writeFile(path.join(backup,'state.json'),JSON.stringify(state,null,2),{flag:'wx'});
  const written=[];try{let i=0;for(const x of changes){const target=await assertPlain(game,x.rel);if(x.removed){
    if(await fileHash(target)!==x.sha)throw Error('Устаревший файл изменился во время обновления: '+x.rel);
@@ -131,6 +178,8 @@ async function audit(game,records,progress=()=>{}){
   }catch(e){issues.push({rel,kind:'unreadable'});}
   checked++;if(checked%25===0||checked===records.length)progress('Проверка '+checked+' / '+records.length);
  }
- return {total:records.length,ok,issues};
+ const activation=await metamodStatus(game);
+ if(activation==='ok')ok++;else issues.push({rel:'gameinfo.gi (MetaMod)',kind:activation});
+ return {total:records.length+1,ok,issues};
 }
-module.exports={latest,download,unpack,install,restore,safePath,fileHash,atomicWrite,audit};
+module.exports={latest,download,unpack,install,restore,safePath,fileHash,atomicWrite,audit,metamodStatus};
