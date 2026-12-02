@@ -10,6 +10,7 @@ const pack=require('./pack.cjs');
 const practice=require('./practice.cjs');
 const mapCatalog=require('./map-catalog.cjs');
 const aiProfile=require('./ai-profile.cjs');
+const telemetry=require('./telemetry.cjs');
 let practiceWatch=null,lanSession=null;
 const LAN_PORT=27015;
 function lanAddresses(){return [...new Set(Object.values(os.networkInterfaces()).flat().filter(x=>x&&!x.internal&&x.family==='IPv4').map(x=>x.address).filter(x=>/^10\.|^192\.168\.|^172\.(1[6-9]|2[0-9]|3[01])\./.test(x)))].sort();}
@@ -196,6 +197,7 @@ app.whenReady().then(async()=>{
  win=new BrowserWindow({width:1060,height:760,minWidth:740,minHeight:600,backgroundColor:'#13171c',autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
  win.webContents.setWindowOpenHandler(()=>({action:'deny'}));win.webContents.on('will-navigate',e=>e.preventDefault());
  bind('status',status);
+ bind('telemetry',()=>telemetry.read(game));
  bind('choose',()=>exclusive(async()=>{const a=await dialog.showOpenDialog(win,{properties:['openDirectory']});if(a.canceled)return {};const p=await validGame(a.filePaths[0]);if(!p)throw Error('Это не папка CS2');game=p;store.game=game;await save();return {message:'Папка выбрана'};}));
  bind('check',()=>exclusive(check));
  bind('install',()=>exclusive(()=>runInstall()));
