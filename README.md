@@ -1,22 +1,29 @@
-# KokkLauncher
+# KokkLauncher 0.3.0-rc.1
 
-Windows x64 launcher for Kokk × FENIX, intended only for private CS2 training. This is an initial preview, not a tested stable distribution.
+Windows x64, private CS2 training. This is an unreleased release candidate. No matchmaking use.
 
-## Build and release
+## Included
 
-- `npm install`, `npm run check`, `npm start` for development.
-- `npm run dist` builds the Windows NSIS installer locally.
-- [Actions](https://github.com/kokkas56/KokkLauncher/actions/workflows/build.yml) builds a preview artifact on main, or manually via Run workflow (publish disabled). Once tested, a new version in package.json pushed to the release branch publishes a release with the installer and updater metadata. Do not publish until tested. No signing certificate is configured yet.
+- 30 bundled map previews with verified upstream blob hashes, search, mode/player-count/night/installed filters. Debris, El Dorado and Poseidon use Wingman recommendations (2v2), not guaranteed map spawn limits. Dynamic unknown maps are shown without invented capacities.
+- Pack installation from verified manifest ZIP, SHA-256 audit, same-version repair, rollback, safe retirement of obsolete unchanged files, preservation of unrelated files. Old installations may need a fresh import to capture the full manifest.
+- Developer draft creation, inspection and separate explicit publication after testing and license review. Pack update checks at startup and every five minutes while running.
+- Three launch profiles (chat, pace, banter, Russian names, retaliation, ping behavior, support, sectors, adaptation and intensity), saved locally. Versioned request acknowledgement from KokkBridge. Older plugins can use the previous full preset by disabling custom profiles.
+- Local ordinary-round statistics and measured KokkBridge tick duration (not FPS), bounded to last 2 MiB of runtime log. No network upload.
+- Solo, private LAN and experimental private internet mode. Plugins are host-side; guests require CS2 and may need its native -insecure launch option. Server commands stay in the game.
 
-## Pack updates
+## Internet mode
 
-The launcher reads the latest stable release of [KokkFenix-pack](https://github.com/kokkas56/KokkFenix-pack). It requires the uploaded asset `Kokk_Fenix_Windows.zip` with GitHub's SHA-256 digest and an internal `manifest.json` (array of path, size, sha256) plus payload files. It validates the ZIP and file hashes, copies changed files only, and backs up overwritten files. The download is currently the full ZIP, not a delta. Downloaded scripts are not executed.
+Requires KokkBridge 2.0.0-rc1, explicit host confirmation, random password, an expiring local password-bound opt-in and -insecure. The launcher waits for plugin confirmation of the matching mode and preset. Enter the external IPv4 manually to copy the invitation. Direct UDP 27015 must be reachable; the host may need to configure firewall/port forwarding. CGNAT or the engine's listen-server restrictions may prevent direct connections. No automatic router configuration, matchmaking, RCON management, public server, relay service or guaranteed connectivity. The host can use the in-game console; Kokk administrative commands stay local. Use only with trusted friends (sv_cheats 1). Test with a second unmodified client before publication.
 
-The first pack release must come from a tested local portable export, with permission to redistribute all included components. The launcher does not yet implement multiplayer authorization, bot behavior changes, or a publisher GUI. Windows installation and update tests are required before release.
+## Preview build and pack
 
-## Map thumbnails
-Screenshots supplied for CS2 projects by https://github.com/ghostcap-gaming/cs2-map-images (pinned commit 2b24f0bef2977698a168a1b52c8e2f50fcbf32e3). Run `npm run maps` for local UI development. CS2 artwork belongs to its respective owners. The launcher bundles 25 verified PNG, JPEG and WebP images, without a runtime image service.
+- Development preview checks run on Windows via GitHub Actions. Preview installer workflow builds with publishing disabled. Artifacts are not public releases.
+- `npm install`, `npm run check`, `npm start`, `npm run dist` for local development.
+- The separately supplied KokkBridge source archive has a BUILD_PACKAGE.cmd script: on a host with .NET 10 SDK and BotNav / BotControllerApi installed, build the DLL and pure-policy tests, verify the previous pack ZIP and create a candidate ZIP without overwriting it. Import it locally and test; review redistribution licenses and private data before creating/publishing a draft.
+- Pack releases: repo kokkas56/KokkFenix-pack, stable tag pack-X.Y.Z, asset Kokk_Fenix_Windows.zip containing manifest.json and payload/. The launcher verifies release SHA-256 and per-file hashes. No game binaries, secret credentials or unlicensed components should be published.
+- Installer is unsigned. Do not publish the release candidate as a stable build until real CS2 tests pass.
 
-Local practice activation waits for a fresh KokkBridge runtime log with a ready, single-human LAN gate, then sends one `all` request using the existing plugin file interface. The UI reports confirmation only when the plugin logs success. Manual activation is the fallback; no multiplayer restrictions are changed.
+## Map artwork
 
-Map selection includes a searchable catalog, filters for defusal/hostage/Arms Race, and locally discovered standalone map VPKs. Missing maps are marked unavailable when the local inventory can be recognized. Workshop-specific launch support is not included. Arms Race uses its native mode; full training compatibility remains experimental.
+Original 25 images: GhostCap Gaming cs2-map-images pinned commit 2b24f0bef2977698a168a1b52c8e2f50fcbf32e3.
+Five missing previews: MurkyYT/cs2-map-icons pinned commit f187cf861fe87e08e4292349904ddebac905fa9a. Valve/game artwork belongs to its respective owners. Downloaded and integrity-checked at build time, not requested at runtime. Confirm distribution rights before publication.

@@ -1,4 +1,4 @@
-const {app,BrowserWindow,ipcMain,dialog}=require('electron');
+const {app,BrowserWindow,ipcMain,dialog,clipboard}=require('electron');
 const {autoUpdater}=require('electron-updater');
 const fs=require('node:fs/promises');
 const path=require('node:path');
@@ -9,9 +9,32 @@ const {promisify}=require('node:util');
 const pack=require('./pack.cjs');
 const practice=require('./practice.cjs');
 const mapCatalog=require('./map-catalog.cjs');
-let practiceWatch=null;
+const aiProfile=require('./ai-profile.cjs');
+const telemetry=require('./telemetry.cjs');
+const sessions=require('./private-session.cjs');
+let practiceWatch=null,lanSession=null;
+const LAN_PORT=27015;
+function lanAddresses(){return [...new Set(Object.values(os.networkInterfaces()).flat().filter(x=>x&&!x.internal&&x.family==='IPv4').map(x=>x.address).filter(x=>/^10\.|^192\.168\.|^172\.(1[6-9]|2[0-9]|3[01])\./.test(x)))].sort();}
+async function copyLanInvite(address){
+ if(!lanSession||!lanSession.confirmed||lanSession.game!==game||Date.now()>=lanSession.expires)throw Error('Нет подтверждённой приватной сессии.');
+ if(lanSession.mode==='lan'&&!lanAddresses().includes(address))throw Error('Выбранный локальный адрес недоступен.');
+ if(lanSession.mode==='internet'&&!address)throw Error('Укажи внешний IPv4-адрес хоста.');
+ const r=await exec('tasklist.exe',['/FI','IMAGENAME eq cs2.exe','/FO','CSV','/NH'],{windowsHide:true});
+ if(!/"cs2\.exe"/i.test(r.stdout)){lanSession=null;throw Error('CS2 не запущена.');}
+ clipboard.writeText(sessions.invite(address,lanSession.password,LAN_PORT));
+ return {message:'Команда подключения скопирована. Отправь её только приглашённым друзьям.'};
+}
+async function setSessionMarker(game,mode,password){
+ const parts=['addons','counterstrikesharp','plugins','KokkBridge'];let dir=game;
+ for(const name of parts){dir=path.join(dir,name);const st=await fs.lstat(dir);if(st.isSymbolicLink()||!st.isDirectory())throw Error('Некорректная папка KokkBridge');}
+ const lan=path.join(dir,'kokk_private_lan.txt'),online=path.join(dir,'kokk_private_internet.txt');
+ for(const file of [lan,online]){try{const st=await fs.lstat(file);if(st.isSymbolicLink()||!st.isFile())throw Error('Некорректный файл сессии');await fs.unlink(file);}catch(e){if(e.code!=='ENOENT')throw e;}}
+ if(mode==='lan')await fs.writeFile(lan,'private-lan-v1',{flag:'wx'});
+ if(mode==='internet')await fs.writeFile(online,sessions.internetMarker(password),{flag:'wx'});
+}
+
 const exec=promisify(execFile);
-let win,game='',steam='',latest=null,store={},busy=false;
+let win,game='',steam='',latest=null,store={},busy=false,packPoll=null,packCheckError='';
 const progress=m=>{if(win&&!win.isDestroyed())win.webContents.send('progress',m)};
 const stateFile=()=>path.join(app.getPath('userData'),'state.json');
 async function load(){try{store=JSON.parse(await fs.readFile(stateFile(),'utf8'))}catch{store={games:{}}}store.games||={};}
@@ -39,29 +62,69 @@ async function autoGame(){
  return '';
 }
 function current(){return store.games[game]||null}
-async function status(){return {mapInventory:await mapCatalog.installedMaps(game),game,installed:current()?.tag||'',latest:latest?.tag||'',notes:latest?.notes||'',appVersion:app.getVersion()}}
+async function status(){const mapInventory=await mapCatalog.installedMaps(game);const mapInfo=Object.fromEntries([...new Set([...mapCatalog.catalog.keys(),...mapInventory.ids])].map(id=>[id,mapCatalog.mapInfo(id)]));return {mapInventory,mapInfo,game,installed:current()?.tag||'',latest:latest?.tag||'',notes:latest?.notes||'',packCheckError,lanAddresses:lanAddresses(),lanReady:Boolean(lanSession?.confirmed&&lanSession.game===game&&Date.now()<lanSession.expires),sessionMode:lanSession?.game===game?lanSession.mode:'solo',aiProfile:storedProfile(),profileEnabled:store.profileEnabled===true,appVersion:app.getVersion()}}
 async function assertClosed(){const r=await exec('tasklist.exe',['/FI','IMAGENAME eq cs2.exe','/FO','CSV','/NH'],{windowsHide:true});if(/"cs2\.exe"/i.test(r.stdout))throw Error('Закрой CS2 перед установкой или откатом.')}
 async function exclusive(fn){if(busy)throw Error('Другая операция уже выполняется');busy=true;try{return await fn()}finally{busy=false}}
 function bind(channel,fn){ipcMain.handle(channel,(e,...args)=>{if(!win||e.sender!==win.webContents||e.senderFrame!==win.webContents.mainFrame)throw Error('Недопустимый источник');return fn(...args)})}
-async function check(){latest=await pack.latest();return {message:latest?'Доступна версия '+latest.tag:'Первый релиз сборки ещё не опубликован.'}}
-async function runInstall(local=null){
+async function check(){try{latest=await pack.latest();packCheckError='';return {message:latest?'Доступна версия '+latest.tag:'Нет опубликованного стабильного релиза сборки.'}}catch(e){packCheckError=String(e.message||e);throw e}}
+async function pollPack(){if(busy)return;const old=latest?.tag;try{await exclusive(check);if(win&&!win.isDestroyed())win.webContents.send('pack-status');if(latest?.tag&&latest.tag!==old&&latest.tag!==current()?.tag)progress('Доступно обновление сборки: '+latest.tag);}catch{if(win&&!win.isDestroyed())win.webContents.send('pack-status');}}
+async function runInstall(local=null,repair=false){
  if(!game||(!latest&&!local))throw Error('Выбери CS2 и проверь обновления.');
  await assertClosed();
- const release=local?{tag:'local-'+(await pack.fileHash(local)).slice(0,12)}:latest;
- const answer=await dialog.showMessageBox(win,{type:'question',buttons:['Установить','Отмена'],defaultId:0,cancelId:1,message:'Установить '+release.tag+'?',detail:'Сборка для частной тренировки. Изменённые файлы будут сохранены в резервную копию.'});
+ const localHash=local?await pack.fileHash(local):null;
+ let release=local?{tag:'local-'+localHash.slice(0,12)}:latest;
+ if(repair&&current()?.tag!==release.tag){
+  if(!local||!current()?.manifest)throw Error('Для восстановления нужна точно установленная версия. Используй исходный ZIP или обновление отдельно.');
+  release={tag:current().tag};
+ }
+ const answer=await dialog.showMessageBox(win,{type:'question',buttons:['Установить','Отмена'],defaultId:0,cancelId:1,message:(repair?'Восстановить ':'Установить ')+release.tag+'?',detail:'Изменённые файлы, включая настройки, будут сохранены в резервную копию и заменены файлами из пакета.'});
  if(answer.response!==0)return {message:'Отменено'};
  const temp=await fs.mkdtemp(path.join(os.tmpdir(),'KokkLauncher-'));const prev=current();
  const backup=path.join(app.getPath('userData'),'backups',crypto.randomUUID());
  try{
   const archive=path.join(temp,'pack.zip'),stage=path.join(temp,'payload');await fs.mkdir(stage);
-  if(local){const st=await fs.stat(local);if(!st.isFile()||st.size<1||st.size>1024*1024*1024)throw Error('Некорректный размер ZIP');await fs.copyFile(local,archive);}else await pack.download(release,archive,progress);progress('Проверка файлов…');
-  const records=await pack.unpack(archive,stage);await assertClosed();
-  const result=await pack.install(game,stage,records,backup,release,progress);
-  if(!result.files.length&&prev?.tag===release.tag)return {message:'Уже установлена актуальная версия.'};
-  store.games[game]={tag:release.tag,backup,previous:prev};
+  if(local){const st=await fs.stat(local);if(!st.isFile()||st.size<1||st.size>1024*1024*1024)throw Error('Некорректный размер ZIP');await fs.copyFile(local,archive);if(await pack.fileHash(archive)!==localHash)throw Error('ZIP изменился во время копирования');}else await pack.download(release,archive,progress);progress('Проверка файлов…');
+  const records=await pack.unpack(archive,stage);
+  if(repair&&prev?.manifest){const canonical=xs=>JSON.stringify(xs.map(x=>[x.rel.toLowerCase(),x.sha.toLowerCase()]).sort((a,b)=>a[0].localeCompare(b[0])));if(canonical(records)!==canonical(prev.manifest))throw Error('Содержимое ZIP не совпадает с установленной версией. Используй обновление отдельно.');}
+  await assertClosed();
+  const result=await pack.install(game,stage,records,backup,release,progress,prev?.tag!==release.tag?(prev?.manifest||[]):[]);
+  if(!result.files.length&&prev?.tag===release.tag){
+   store.games[game]={...prev,manifest:records};try{await save()}catch(e){store.games[game]=prev;throw e}finally{await fs.rm(backup,{recursive:true,force:true}).catch(()=>{})}
+   return {message:'Файлы уже соответствуют пакету. Манифест проверки сохранён.'};
+  }
+  store.games[game]={tag:release.tag,backup,previous:prev,manifest:records};
   try{await save()}catch(e){await pack.restore(game,backup,result);if(prev)store.games[game]=prev;else delete store.games[game];throw e}
-  return {message:'Установлено: '+release.tag};
+  const removed=result.files.filter(x=>x.removed).length;const kept=result.preserved||[];
+  return {message:'Установлено: '+release.tag+'\nУстаревших файлов удалено: '+removed+(kept.length?'\nСохранены изменённые старые файлы: '+kept.length+'\n'+kept.slice(0,15).join('\n'):'')+(!prev?.manifest&&prev?'\nСтарый манифест отсутствует: неизвестные файлы не удалялись.':'')};
  }finally{await fs.rm(temp,{recursive:true,force:true}).catch(()=>{})}
+}
+async function auditInstall(){
+ const old=current();if(!game||!old)throw Error('Нет установки через лаунчер.');
+ await assertClosed();
+ if(!old.manifest)return {message:'Для этой старой установки нет полного манифеста. Установи исходный ZIP той же версии или обнови сборку, чтобы включить полную проверку.'};
+ const r=await pack.audit(game,old.manifest,progress);
+ const labels={missing:'нет файла',changed:'изменён',unreadable:'недоступен'};
+ const detail=r.issues.slice(0,30).map(x=>labels[x.kind]+': '+x.rel).join('\n');
+ return {message:'Целостность: '+r.ok+' из '+r.total+' файлов совпадают. '+r.issues.length+' отклонений.'+(detail?'\n'+detail:'')+(r.issues.length>30?'\nЕщё '+(r.issues.length-30)+' отклонений.':'')+(r.issues.length?'\nИзменения конфигов могут быть намеренными. Восстановление выполняется отдельно.':'')};
+}
+async function repairInstall(){
+ if(!current())throw Error('Нет установленной сборки.');
+ await assertClosed();
+ if(latest&&latest.tag===current().tag)return runInstall(null,true);
+ const a=await dialog.showOpenDialog(win,{properties:['openFile'],filters:[{name:'Исходный ZIP установленной версии',extensions:['zip']}]});
+ if(a.canceled)return {message:'Отменено'};
+ // Local installations are identified by archive hash, not by user-supplied version strings.
+ return runInstall(a.filePaths[0],true);
+}
+async function diagnose(){
+ if(!game)throw Error('CS2 не найдена.');
+ const required=['gameinfo.gi','cfg/fenix_kokk.cfg','addons/counterstrikesharp/plugins/KokkBridge/KokkBridge.dll','addons/BotController/bin/win64/botcontroller.dll'];
+ const lines=['CS2: найдена','Steam: '+(steam?'найден':'не найден'),'Установка: '+(current()?.tag||'не зарегистрирована')];
+ for(const rel of required){try{const st=await fs.lstat(path.join(game,rel));lines.push((st.isFile()&&!st.isSymbolicLink()?'Есть: ':'Некорректный файл: ')+rel)}catch(e){lines.push((e.code==='ENOENT'?'Нет: ':'Недоступен: ')+rel)}}
+ try{const r=await exec('tasklist.exe',['/FI','IMAGENAME eq cs2.exe','/FO','CSV','/NH'],{windowsHide:true});lines.push('CS2 запущена: '+(/"cs2\\.exe"/i.test(r.stdout)?'да':'нет'))}catch{lines.push('Процесс CS2: не удалось проверить')}
+ try{const st=await fs.lstat(path.join(game,'addons','counterstrikesharp','plugins','KokkBridge','kokk_runtime.log'));lines.push(st.isFile()&&!st.isSymbolicLink()?'Журнал KokkBridge обновлён: '+st.mtime.toISOString():'Журнал KokkBridge: некорректный файл')}catch{lines.push('Журнал KokkBridge: недоступен')}
+ lines.push('Наличие файлов не подтверждает работу ИИ. Подтверждение появляется после запуска карты.');
+ return {message:lines.join('\n')};
 }
 async function rollback(){
  const old=current();if(!old)throw Error('Нет установки для отката.');
@@ -72,19 +135,32 @@ async function rollback(){
  await pack.restore(game,old.backup,state);if(old.previous)store.games[game]=old.previous;else delete store.games[game];await save();
  return {message:'Предыдущие файлы восстановлены.'};
 }
-async function play(map='de_dust2'){
+function storedProfile(){try{return aiProfile.validate(store.aiProfile)}catch{return {...aiProfile.presets.active}}}
+async function saveProfile(profile,use){if(typeof use!=='boolean')throw Error('Некорректный режим профиля');const p=aiProfile.validate(profile);const old=store.aiProfile,oldUse=store.profileEnabled;store.aiProfile=p;store.profileEnabled=use;try{await save()}catch(e){store.aiProfile=old;store.profileEnabled=oldUse;throw e}return {message:'Профиль сохранён. Применяется при следующем запуске тренировки.'};}
+async function play(map='de_dust2',requested='solo'){
+ const sessionMode=sessions.mode(requested),shared=sessionMode!=='solo';
  if(!game||!current())throw Error('Сначала установи сборку через лаунчер.');
  const {mode}=await mapCatalog.validateMap(game,map);
  if(!steam)throw Error('Steam не найден.');
  await assertClosed();
  if(practiceWatch)practiceWatch.abort();
+ lanSession=null;
+ if(sessionMode==='lan'&&!lanAddresses().length)throw Error('Не найден локальный IPv4-адрес.');
+ const password=shared?sessions.password():null;
+ if(shared){const online=sessionMode==='internet';
+  const a=await dialog.showMessageBox(win,{type:'warning',buttons:['Создать приватную сессию','Отмена'],defaultId:1,cancelId:1,message:online?'Экспериментальный интернет-режим':'Приватная LAN-тренировка',detail:online?'Только доверенные друзья. Сервер без VAC, с паролем, sv_cheats 1. Нужен KokkBridge 2.0.0-rc1. Внешний IPv4 и доступный UDP-порт 27015 необходимы; при CGNAT прямое подключение может не работать. Публичное размещение и автоматическое открытие портов не выполняются.':'Только доверенная локальная сеть. Сервер без VAC, с паролем. Доступность проверяется с другом.'});
+  if(a.response!==0)return {message:'Отменено'};
+ }
+ await setSessionMarker(game,sessionMode,password);
+ if(shared)lanSession={game,password,mode:sessionMode,confirmed:false,expires:Date.now()+12*60*60*1000};
  const watch=new AbortController();practiceWatch=watch;const since=Date.now();
- const child=spawn(path.join(steam,'steam.exe'),['-applaunch','730','-insecure','-maxplayers_override','32','+sv_lan','1','+game_type',mode[0],'+game_mode',mode[1],'+map',map,'+sv_cheats','1','+exec_async','fenix_kokk'],{detached:true,stdio:'ignore'});
- await new Promise((resolve,reject)=>{child.once('spawn',resolve);child.once('error',reject)});child.unref();
+ const child=spawn(path.join(steam,'steam.exe'),['-applaunch','730','-insecure','-maxplayers_override','32','+sv_lan',sessionMode==='internet'?'0':'1',...(shared?['-port',String(LAN_PORT),'+sv_password',password]:[]),'+game_type',mode[0],'+game_mode',mode[1],'+map',map,'+sv_cheats','1','+exec_async','fenix_kokk'],{detached:true,stdio:'ignore'});
+ try{await new Promise((resolve,reject)=>{child.once('spawn',resolve);child.once('error',reject)});}catch(e){lanSession=null;await setSessionMarker(game,'solo',null).catch(()=>{});throw e;}child.unref();
  const isRunning=async()=>{const r=await exec('tasklist.exe',['/FI','IMAGENAME eq cs2.exe','/FO','CSV','/NH'],{windowsHide:true});return /"cs2\.exe"/i.test(r.stdout);};
- practice.activate({game,map,since,progress,signal:watch.signal,isRunning}).catch(e=>progress('ИИ: не подтверждён. '+e.message));
- return {message:'Локальная карта '+map+' — ожидаем готовности FENIX и Kokk.'};
+ practice.activate({game,map,since,progress,signal:watch.signal,isRunning,sessionMode,profile:store.profileEnabled===true?storedProfile():null,onConfirmed:()=>{if(shared&&lanSession?.game===game&&!watch.signal.aborted){lanSession.confirmed=true;if(win&&!win.isDestroyed())win.webContents.send('pack-status');}}}).catch(e=>progress('ИИ: не подтверждён. '+e.message));
+ return {message:(shared?'Приватная '+(sessionMode==='internet'?'интернет':'LAN')+'-сессия ':'Локальная карта ')+map+' — ожидаем подтверждения FENIX и Kokk.'};
 }
+
 const PACK_REPO='kokkas56/KokkFenix-pack';
 function tagFor(version){if(typeof version!=='string'||version.length>40||!/^\d+\.\d+\.\d+$/.test(version))throw Error('Укажи версию в формате 1.9.2');return 'pack-'+version;}
 async function ghOwner(){
@@ -115,16 +191,25 @@ async function developerDraft(version,notes){
   return {message:'Черновик '+tag+' создан. Протестируй его перед публикацией.'};
  }finally{await fs.rm(tmp,{recursive:true,force:true}).catch(()=>{})}
 }
+async function developerInspect(version){
+ const tag=tagFor(version),gh=await ghOwner();
+ const r=await ghRun(gh,['release','view',tag,'--repo',PACK_REPO,'--json','tagName,isDraft,isPrerelease,assets']);
+ const info=JSON.parse(r.stdout);
+ if(info.tagName!==tag)throw Error('Неожиданный тег релиза');
+ const assets=info.assets.filter(a=>a.name==='Kokk_Fenix_Windows.zip');
+ const valid=assets.length===1&&assets[0].size>0&&assets[0].state==='uploaded';
+ return {message:tag+' — '+(info.isDraft?'черновик':info.isPrerelease?'предрелиз':'опубликован')+'\nZIP: '+(valid?'загружен ('+Math.round(assets[0].size/1024/1024)+' МБ)':'нет готового файла')+'\n'+(info.isDraft&&valid?'После тестов и проверки лицензий подтверди публикацию.':'Лаунчеры получают только стабильные опубликованные релизы.')};
+}
 async function developerPublish(version,reviewed){
  const tag=tagFor(version);if(reviewed!==true)throw Error('Подтверди проверку сборки и лицензий');
  const gh=await ghOwner();
- const r=await ghRun(gh,['release','view',tag,'--repo',PACK_REPO,'--json','tagName,isDraft,assets']);
- const info=JSON.parse(r.stdout);if(info.tagName!==tag||!info.isDraft)throw Error('Не найден черновик '+tag);
- const assets=info.assets.filter(a=>a.name==='Kokk_Fenix_Windows.zip');if(assets.length!==1||assets[0].size<=0)throw Error('В черновике нет готового ZIP');
+ const r=await ghRun(gh,['release','view',tag,'--repo',PACK_REPO,'--json','tagName,isDraft,isPrerelease,assets']);
+ const info=JSON.parse(r.stdout);if(info.tagName!==tag||!info.isDraft||info.isPrerelease)throw Error('Не найден черновик '+tag);
+ const assets=info.assets.filter(a=>a.name==='Kokk_Fenix_Windows.zip');if(assets.length!==1||assets[0].size<=0||assets[0].state!=='uploaded')throw Error('В черновике нет готового ZIP');
  const answer=await dialog.showMessageBox(win,{type:'warning',buttons:['Опубликовать','Отмена'],cancelId:1,defaultId:1,message:'Опубликовать '+tag+' для всех игроков?',detail:'Проверь, что архив протестирован, не содержит секретов и все компоненты разрешены к распространению.'});
  if(answer.response!==0)return {message:'Отменено'};
  await ghRun(gh,['release','edit',tag,'--repo',PACK_REPO,'--draft=false','--latest']);
- latest=await pack.latest().catch(()=>null);
+ await check().catch(()=>{});
  return {message:'Релиз '+tag+' опубликован. Игроки получат его через проверку обновлений.'};
 }
 
@@ -134,12 +219,19 @@ app.whenReady().then(async()=>{
  win=new BrowserWindow({width:1060,height:760,minWidth:740,minHeight:600,backgroundColor:'#13171c',autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
  win.webContents.setWindowOpenHandler(()=>({action:'deny'}));win.webContents.on('will-navigate',e=>e.preventDefault());
  bind('status',status);
+ bind('telemetry',()=>telemetry.read(game));
  bind('choose',()=>exclusive(async()=>{const a=await dialog.showOpenDialog(win,{properties:['openDirectory']});if(a.canceled)return {};const p=await validGame(a.filePaths[0]);if(!p)throw Error('Это не папка CS2');game=p;store.game=game;await save();return {message:'Папка выбрана'};}));
  bind('check',()=>exclusive(check));
  bind('install',()=>exclusive(()=>runInstall()));
  bind('import-pack',()=>exclusive(async()=>{const a=await dialog.showOpenDialog(win,{properties:['openFile'],filters:[{name:'Kokk Fenix ZIP',extensions:['zip']}]});if(a.canceled)return {message:'Отменено'};return runInstall(a.filePaths[0]);}));
  bind('rollback',()=>exclusive(rollback));
- bind('play',map=>exclusive(()=>play(map)));
+ bind('audit',()=>exclusive(auditInstall));
+ bind('repair',()=>exclusive(repairInstall));
+ bind('diagnose',()=>exclusive(diagnose));
+ bind('play',(map,privateLan)=>exclusive(()=>play(map,privateLan)));
+ bind('save-profile',(profile,use)=>exclusive(()=>saveProfile(profile,use)));
+ bind('copy-lan-invite',address=>exclusive(()=>copyLanInvite(address)));
+ bind('developer-inspect',version=>exclusive(()=>developerInspect(version)));
  bind('developer-draft',(version,notes)=>exclusive(()=>developerDraft(version,notes)));
  bind('developer-publish',(version,reviewed)=>exclusive(()=>developerPublish(version,reviewed)));
  bind('app-update',()=>exclusive(async()=>{if(!app.isPackaged)return {message:'Самообновление доступно в установленном EXE'};await autoUpdater.checkForUpdates();return {message:'Проверка обновления лаунчера выполнена.'};}));
@@ -148,7 +240,8 @@ app.whenReady().then(async()=>{
  autoUpdater.on('download-progress',p=>progress('Лаунчер: '+Math.floor(p.percent)+'%'));
  autoUpdater.on('update-downloaded',async()=>{const r=await dialog.showMessageBox(win,{type:'info',buttons:['Перезапустить','Позже'],cancelId:1,message:'Обновление лаунчера загружено.'});if(r.response===0&&!busy)autoUpdater.quitAndInstall();});
  await win.loadFile('index.html');
+ packPoll=setInterval(()=>pollPack(),5*60*1000);
  if(app.isPackaged)autoUpdater.checkForUpdates().catch(e=>progress('Обновление лаунчера: '+e.message));
 }).catch(e=>{dialog.showErrorBox('KokkLauncher',e.message);app.quit()});
-app.on('before-quit',()=>practiceWatch?.abort());
+app.on('before-quit',()=>{practiceWatch?.abort();if(packPoll)clearInterval(packPoll);});
 app.on('window-all-closed',()=>app.quit());

@@ -81,17 +81,56 @@ async function patchGameInfo(game){
 }
 async function restore(game,backup,state,verify=true){
  if(state.game!==game)throw Error('Резервная копия относится к другой папке');
- for(const x of state.files){const rel=x.rel==='gameinfo.gi'?x.rel:safePath(x.rel);const target=await assertPlain(game,rel);const s=await statMaybe(target);if(verify&&(!s||await fileHash(target)!==x.sha))throw Error('Файл изменён после установки: '+rel);if(x.existed&&!await statMaybe(path.join(backup,rel)))throw Error('Нет резервной копии: '+rel)}
+ for(const x of state.files){const rel=x.rel==='gameinfo.gi'?x.rel:safePath(x.rel);const target=await assertPlain(game,rel);const s=await statMaybe(target);if(verify&&(x.removed?!!s:(!s||await fileHash(target)!==x.sha)))throw Error('Файл изменён после установки: '+rel);if(x.existed&&!await statMaybe(path.join(backup,rel)))throw Error('Нет резервной копии: '+rel)}
  for(const x of [...state.files].reverse()){const target=await assertPlain(game,x.rel);if(x.existed)await atomicWrite(target,await fs.readFile(path.join(backup,x.rel)));else await fs.rm(target,{force:true})}
 }
-async function install(game,stage,records,backup,release,progress){
+async function install(game,stage,records,backup,release,progress,previousRecords=[]){
  const changes=[];for(const x of records){const target=await assertPlain(game,x.rel);const s=await statMaybe(target);if(s&&await fileHash(target)===x.sha)continue;changes.push({...x,existed:!!s})}
+ // Only delete obsolete files that are proven to belong to the previous pack
+ // and still match its installed hash. Preserve all unknown/user-edited files.
+ const incoming=new Set(records.map(x=>x.rel.toLowerCase()));
+ const previousSeen=new Set(),preserved=[];
+ for(const x of previousRecords){
+  const rel=safePath(x.rel),key=rel.toLowerCase();
+  if(previousSeen.has(key)||typeof x.sha!=='string'||!/^[a-f0-9]{64}$/i.test(x.sha))throw Error('Некорректный предыдущий манифест: '+rel);
+  previousSeen.add(key);
+  if(incoming.has(key))continue;
+  const target=await assertPlain(game,rel),st=await statMaybe(target);
+  if(!st)continue;
+  if(await fileHash(target)!==x.sha.toLowerCase()){preserved.push(rel);continue;}
+  changes.push({rel,sha:x.sha.toLowerCase(),existed:true,removed:true});
+ }
  const patch=await patchGameInfo(game);if(patch){await fs.writeFile(path.join(stage,'gameinfo.gi'),patch);changes.push({rel:'gameinfo.gi',sha:hash(patch),existed:true})}
- await fs.mkdir(backup,{recursive:true});const state={game,tag:release.tag,files:changes};
+ await fs.mkdir(backup,{recursive:true});const state={game,tag:release.tag,files:changes,preserved};
  for(const x of changes){if(!x.existed)continue;const dest=path.join(backup,x.rel);await fs.mkdir(path.dirname(dest),{recursive:true});await fs.copyFile(path.join(game,x.rel),dest)}
  await fs.writeFile(path.join(backup,'state.json'),JSON.stringify(state,null,2),{flag:'wx'});
- const written=[];try{let i=0;for(const x of changes){const target=await assertPlain(game,x.rel);await fs.mkdir(path.dirname(target),{recursive:true});await atomicWrite(target,await fs.readFile(path.join(stage,x.rel)));written.push(x);if(await fileHash(target)!==x.sha)throw Error('Ошибка записи: '+x.rel);progress('Установка '+(++i)+' / '+changes.length)}}
+ const written=[];try{let i=0;for(const x of changes){const target=await assertPlain(game,x.rel);if(x.removed){
+   if(await fileHash(target)!==x.sha)throw Error('Устаревший файл изменился во время обновления: '+x.rel);
+   await fs.unlink(target);written.push(x);
+  }else{
+   await fs.mkdir(path.dirname(target),{recursive:true});await atomicWrite(target,await fs.readFile(path.join(stage,x.rel)));written.push(x);if(await fileHash(target)!==x.sha)throw Error('Ошибка записи: '+x.rel);
+  }progress('Установка '+(++i)+' / '+changes.length)}}
  catch(e){try{await restore(game,backup,{...state,files:written},false)}catch(r){throw Error(e.message+'; ошибка отката: '+r.message+'; резервная копия: '+backup)}throw e}
  return state;
 }
-module.exports={latest,download,unpack,install,restore,safePath,fileHash,atomicWrite};
+
+// Read-only audit of managed files; never scan or modify unrelated game files.
+async function audit(game,records,progress=()=>{}){
+ if(!Array.isArray(records)||!records.length||records.length>20001)throw Error('Нет полного манифеста установки');
+ const seen=new Set(),issues=[];let checked=0,ok=0;
+ for(const x of records){
+  const rel=x.rel==='gameinfo.gi'?x.rel:safePath(x.rel);
+  const key=rel.toLowerCase();
+  if(seen.has(key)||typeof x.sha!=='string'||!/^[a-f0-9]{64}$/i.test(x.sha))throw Error('Некорректный манифест проверки: '+rel);
+  seen.add(key);
+  try{
+   const target=await assertPlain(game,rel),st=await statMaybe(target);
+   if(!st)issues.push({rel,kind:'missing'});
+   else if(await fileHash(target)!==x.sha.toLowerCase())issues.push({rel,kind:'changed'});
+   else ok++;
+  }catch(e){issues.push({rel,kind:'unreadable'});}
+  checked++;if(checked%25===0||checked===records.length)progress('Проверка '+checked+' / '+records.length);
+ }
+ return {total:records.length,ok,issues};
+}
+module.exports={latest,download,unpack,install,restore,safePath,fileHash,atomicWrite,audit};

@@ -1,13 +1,21 @@
 const {contextBridge, ipcRenderer}=require('electron');
 contextBridge.exposeInMainWorld('kokk',Object.freeze({
  status:()=>ipcRenderer.invoke('status'),
+ telemetry:()=>ipcRenderer.invoke('telemetry'),
  choose:()=>ipcRenderer.invoke('choose'),
  check:()=>ipcRenderer.invoke('check'),
  install:()=>ipcRenderer.invoke('install'),
  importPack:()=>ipcRenderer.invoke('import-pack'),
  rollback:()=>ipcRenderer.invoke('rollback'),
- play:map=>ipcRenderer.invoke('play',map),
+ audit:()=>ipcRenderer.invoke('audit'),
+ repair:()=>ipcRenderer.invoke('repair'),
+ diagnose:()=>ipcRenderer.invoke('diagnose'),
+ play:(map,privateLan)=>ipcRenderer.invoke('play',map,privateLan),
+ saveProfile:(profile,use)=>ipcRenderer.invoke('save-profile',profile,use),
+ copyLanInvite:address=>ipcRenderer.invoke('copy-lan-invite',address),
  appUpdate:()=>ipcRenderer.invoke('app-update'),
+ inspectRelease:version=>ipcRenderer.invoke('developer-inspect',version),
+ onPackStatus:fn=>{ipcRenderer.on('pack-status',()=>fn())},
  draft:(version,notes)=>ipcRenderer.invoke('developer-draft',version,notes),
  publish:(version,reviewed)=>ipcRenderer.invoke('developer-publish',version,reviewed),
  onProgress:fn=>{ipcRenderer.on('progress',(_,message)=>fn(String(message)))}
