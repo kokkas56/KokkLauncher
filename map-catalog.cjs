@@ -15,8 +15,8 @@ const customNames={ar_shoots_night:'Shoots Night',de_shoots_night:'Shoots Night'
 function mapName(id){return catalog.get(id)||customNames[id]||id.slice(3).split('_').filter(Boolean).map(x=>x[0].toUpperCase()+x.slice(1)).join(' ');}
 function mapInfo(id){
  const night=/_night$/.test(id),base=id.replace(/_night$/,'');
- const preview=night&&catalog.has(base)?base:null;
- const standard=catalog.has(id)||Boolean(preview);
+ const preview=night&&catalog.has(base)?base:id==='de_shoots_night'?'ar_shoots':null;
+ const standard=catalog.has(id)||Boolean(preview&&preview===base);
  const mode=id.startsWith('ar_')?'ar':id.startsWith('cs_')?'cs':'de';
  // Recommendations are UI suggestions, not verified map spawn counts or limits.
  const teams=standard?(mode==='ar'?(base==='ar_pool_day'?[2,5]:[3,5]):[5,5]):null;
