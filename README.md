@@ -1,7 +1,15 @@
 # KokkLauncher
 
-Лаунчер Kokk × FENIX для частных тренировок CS2 на Windows.
+Windows x64 launcher for Kokk × FENIX, intended only for private CS2 training. This is an initial preview, not a tested stable distribution.
 
-Репозиторий сборки: https://github.com/kokkas56/KokkFenix-pack
+## Build and release
 
-План: Electron + React, NSIS-установщик, electron-updater, отдельные обновления сборки по manifest.json, резервное копирование и откат. Лаунчер ещё не выпущен. Совместный режим требует отдельной проверки на частном сервере.
+- `npm install`, `npm run check`, `npm start` for development.
+- `npm run dist` builds the Windows NSIS installer locally.
+- [Actions](https://github.com/kokkas56/KokkLauncher/actions/workflows/build.yml) builds a preview artifact on main, or manually via Run workflow (publish disabled). Once tested, a new version in package.json pushed to the release branch publishes a release with the installer and updater metadata. Do not publish until tested. No signing certificate is configured yet.
+
+## Pack updates
+
+The launcher reads the latest stable release of [KokkFenix-pack](https://github.com/kokkas56/KokkFenix-pack). It requires the uploaded asset `Kokk_Fenix_Windows.zip` with GitHub's SHA-256 digest and an internal `manifest.json` (array of path, size, sha256) plus payload files. It validates the ZIP and file hashes, copies changed files only, and backs up overwritten files. The download is currently the full ZIP, not a delta. Downloaded scripts are not executed.
+
+The first pack release must come from a tested local portable export, with permission to redistribute all included components. The launcher does not yet implement multiplayer authorization, bot behavior changes, or a publisher GUI. Windows installation and update tests are required before release.
