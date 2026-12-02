@@ -1,9 +1,10 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs/promises'),path=require('node:path'),os=require('node:os');
 const m=require('../map-catalog.cjs');
-test('catalog contains 25 maps with proper mode and safe ids',()=>{
- assert.equal(m.catalog.size,25);
+test('catalog contains 30 maps with proper mode and safe ids',()=>{
+ assert.equal(m.catalog.size,30);
  assert.deepEqual(m.modeFor('ar_pool_day'),['1','0']);
  assert.deepEqual(m.modeFor('cs_office'),['0','1']);
+ assert.deepEqual(m.modeFor('de_debris'),['0','2']);
  for(const id of m.catalog.keys())assert.ok(m.validId(id));
  for(const id of ['de_../../foo','de_test;quit','de_test_dir','de_test_001','workshop/foo','de_test_preview'])assert.equal(m.validId(id),false);
 });
