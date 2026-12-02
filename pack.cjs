@@ -89,47 +89,54 @@ async function patchGameInfo(game){
  if(matches.length!==1)throw Error('Не удалось безопасно найти SearchPaths');
  const m=matches[0],at=m.index+m[0].length;return Buffer.from(text.slice(0,at)+'\t\t\tGame\tcsgo/addons/metamod'+m[2]+text.slice(at),'utf8');
 }
+async function atomicCopy(src,dest){
+ const tmp=dest+'.kokk-'+crypto.randomUUID()+'.tmp';
+ try{await fs.copyFile(src,tmp,require('node:fs').constants.COPYFILE_EXCL);await fs.rename(tmp,dest);}
+ finally{await fs.rm(tmp,{force:true}).catch(()=>{});}
+}
 async function restore(game,backup,state,verify=true){
  if(state.game!==game||!Array.isArray(state.files)||state.files.length>20001)throw Error('Некорректная резервная копия');
- const seen=new Set(),plan=[];
- // Read and validate every backup before changing any game file. Old backups
- // have no beforeSha; those remain readable for compatibility.
- for(const x of state.files){
-  const rel=x.rel==='gameinfo.gi'?x.rel:safePath(x.rel),key=rel.toLowerCase();
-  if(seen.has(key)||typeof x.existed!=='boolean'||!(/^[a-f0-9]{64}$/i.test(x.sha||'')))throw Error('Некорректный журнал отката: '+rel);
-  seen.add(key);
-  const target=await assertPlain(game,rel),st=await statMaybe(target);
-  const current=st?await fs.readFile(target):null;
-  if(verify&&(x.removed?!!st:(!st||hash(current)!==x.sha)))throw Error('Файл изменён после установки: '+rel);
-  let old=null;
-  if(x.existed){
-   const src=await assertPlain(backup,rel);
-   old=await fs.readFile(src);
-   if(x.beforeSha!==undefined&&(!/^[a-f0-9]{64}$/i.test(x.beforeSha)||hash(old)!==x.beforeSha))throw Error('Повреждена резервная копия: '+rel);
-  }
-  plan.push({rel,target,current,old});
- }
- const done=[];
+ const seen=new Set(),plan=[],done=[];
+ const snapshot=await fs.mkdtemp(path.join(require('node:os').tmpdir(),'kokk-rollback-'));
+ let preserve=false;
  try{
-  for(const x of [...plan].reverse()){
-   await assertPlain(game,x.rel);
-   // Refuse a concurrent modification between validation and write.
-   const st=await statMaybe(x.target);
-   if(x.current===null?!!st:(!st||await fileHash(x.target)!==hash(x.current)))throw Error('Файл изменился во время отката: '+x.rel);
-   if(x.old===null)await fs.rm(x.target,{force:true});
-   else await atomicWrite(x.target,x.old);
-   done.push(x);
-   if(x.old!==null&&await fileHash(x.target)!==hash(x.old))throw Error('Ошибка проверки отката: '+x.rel);
+  // Validate and snapshot all current files before making any changes.
+  for(const x of state.files){
+   const rel=x.rel==='gameinfo.gi'?x.rel:safePath(x.rel),key=rel.toLowerCase();
+   if(seen.has(key)||typeof x.existed!=='boolean'||!(/^[a-f0-9]{64}$/i.test(x.sha||'')))throw Error('Некорректный журнал отката: '+rel);
+   seen.add(key);
+   const target=await assertPlain(game,rel),st=await statMaybe(target);
+   const currentSha=st?await fileHash(target):null;
+   if(verify&&(x.removed?!!st:(!st||currentSha!==x.sha)))throw Error('Файл изменён после установки: '+rel);
+   const saved=st?path.join(snapshot,'current-'+plan.length):null;
+   if(saved){await fs.copyFile(target,saved);if(await fileHash(saved)!==currentSha)throw Error('Файл изменился при резервировании: '+rel);}
+   let old=null,oldSha=null;
+   if(x.existed){
+    const src=await assertPlain(backup,rel);old=path.join(snapshot,'old-'+plan.length);
+    await fs.copyFile(src,old);oldSha=await fileHash(old);
+    if(x.beforeSha!==undefined&&(!/^[a-f0-9]{64}$/i.test(x.beforeSha)||oldSha!==x.beforeSha))throw Error('Повреждена резервная копия: '+rel);
+   }
+   plan.push({rel,target,currentSha,saved,old,oldSha});
   }
- }catch(e){
-  const failed=[];
-  for(const x of done.reverse()){
-   try{await assertPlain(game,x.rel);if(x.current===null)await fs.rm(x.target,{force:true});else await atomicWrite(x.target,x.current);}
-   catch(r){failed.push(x.rel+': '+r.message);}
+  try{
+   for(const x of [...plan].reverse()){
+    await assertPlain(game,x.rel);const st=await statMaybe(x.target);
+    if(x.currentSha===null?!!st:(!st||await fileHash(x.target)!==x.currentSha))throw Error('Файл изменился во время отката: '+x.rel);
+    if(x.old===null)await fs.rm(x.target,{force:true});
+    else await atomicCopy(x.old,x.target);
+    done.push(x);
+    if(x.old!==null&&await fileHash(x.target)!==x.oldSha)throw Error('Ошибка проверки отката: '+x.rel);
+   }
+  }catch(e){
+   const failed=[];
+   for(const x of done.reverse()){
+    try{await assertPlain(game,x.rel);if(x.saved===null)await fs.rm(x.target,{force:true});else await atomicCopy(x.saved,x.target);}
+    catch(r){failed.push(x.rel+': '+r.message);}
+   }
+   if(failed.length){preserve=true;throw Error(e.message+'; не удалось отменить частичный откат: '+failed.join('; ')+'; снимок: '+snapshot);}
+   throw e;
   }
-  if(failed.length)throw Error(e.message+'; не удалось отменить частичный откат: '+failed.join('; '));
-  throw e;
- }
+ }finally{if(!preserve)await fs.rm(snapshot,{recursive:true,force:true}).catch(()=>{});}
 }
 async function install(game,stage,records,backup,release,progress,previousRecords=[]){
  const changes=[];for(const x of records){const target=await assertPlain(game,x.rel);const s=await statMaybe(target);if(s&&await fileHash(target)===x.sha)continue;changes.push({...x,existed:!!s})}
