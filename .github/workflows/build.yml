@@ -1,0 +1,42 @@
+name: Windows installer
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish tested launcher to GitHub Releases'
+        type: boolean
+        default: false
+  push:
+    branches: [release]
+permissions:
+  contents: write
+concurrency:
+  group: launcher-windows
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: npm run check
+      - name: Build preview installer
+        if: github.event_name == 'workflow_dispatch' && !inputs.publish
+        run: npm run dist
+      - name: Build and publish release
+        if: github.event_name == 'push' || inputs.publish
+        run: npx electron-builder --win nsis --x64 --publish always
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KokkLauncher-Windows
+          path: |
+            dist/KokkLauncher-Setup.exe
+            dist/KokkLauncher-Setup.exe.blockmap
+            dist/latest.yml
+          if-no-files-found: error
