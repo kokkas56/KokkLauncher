@@ -1,6 +1,6 @@
-# KokkLauncher 0.3.0-rc.2
+# KokkLauncher 0.3.0
 
-Windows x64, private CS2 training. This is an unreleased release candidate. No matchmaking use.
+Windows x64, private CS2 training. This update is distributed through the existing launcher update channel; Windows integration and CS2 multiplayer still require runtime testing. No matchmaking use.
 
 ## RC.2 reliability changes
 
@@ -27,7 +27,7 @@ Requires KokkBridge 2.0.0-rc1, explicit host confirmation, random password, an e
 - `npm install`, `npm run check`, `npm start`, `npm run dist` for local development.
 - The separately supplied KokkBridge source archive has a BUILD_PACKAGE.cmd script: on a host with .NET 10 SDK and BotNav / BotControllerApi installed, build the DLL and pure-policy tests, verify the previous pack ZIP and create a candidate ZIP without overwriting it. Import it locally and test; review redistribution licenses and private data before creating/publishing a draft.
 - Pack releases: repo kokkas56/KokkFenix-pack, stable tag pack-X.Y.Z, asset Kokk_Fenix_Windows.zip containing manifest.json and payload/. The launcher verifies release SHA-256 and per-file hashes. No game binaries, secret credentials or unlicensed components should be published.
-- Installer is unsigned. Do not publish the release candidate as a stable build until real CS2 tests pass.
+- Installer is unsigned. The in-app update channel distributes this build at the owner's request; CS2 runtime and multiplayer remain experimental. The existing game pack is not upgraded automatically by this launcher release.
 
 ## Map artwork
 
