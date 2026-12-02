@@ -41,17 +41,17 @@ async function assertClosed(){const r=await exec('tasklist.exe',['/FI','IMAGENAM
 async function exclusive(fn){if(busy)throw Error('Другая операция уже выполняется');busy=true;try{return await fn()}finally{busy=false}}
 function bind(channel,fn){ipcMain.handle(channel,(e)=>{if(!win||e.sender!==win.webContents||e.senderFrame!==win.webContents.mainFrame)throw Error('Недопустимый источник');return fn()})}
 async function check(){latest=await pack.latest();return {message:latest?'Доступна версия '+latest.tag:'Первый релиз сборки ещё не опубликован.'}}
-async function runInstall(){
- if(!game||!latest)throw Error('Выбери CS2 и проверь обновления.');
+async function runInstall(local=null){
+ if(!game||(!latest&&!local))throw Error('Выбери CS2 и проверь обновления.');
  await assertClosed();
- const release=latest;
+ const release=local?{tag:'local-'+(await pack.fileHash(local)).slice(0,12)}:latest;
  const answer=await dialog.showMessageBox(win,{type:'question',buttons:['Установить','Отмена'],defaultId:0,cancelId:1,message:'Установить '+release.tag+'?',detail:'Сборка для частной тренировки. Изменённые файлы будут сохранены в резервную копию.'});
  if(answer.response!==0)return {message:'Отменено'};
  const temp=await fs.mkdtemp(path.join(os.tmpdir(),'KokkLauncher-'));const prev=current();
  const backup=path.join(app.getPath('userData'),'backups',crypto.randomUUID());
  try{
   const archive=path.join(temp,'pack.zip'),stage=path.join(temp,'payload');await fs.mkdir(stage);
-  await pack.download(release,archive,progress);progress('Проверка файлов…');
+  if(local){const st=await fs.stat(local);if(!st.isFile()||st.size<1||st.size>1024*1024*1024)throw Error('Некорректный размер ZIP');await fs.copyFile(local,archive);}else await pack.download(release,archive,progress);progress('Проверка файлов…');
   const records=await pack.unpack(archive,stage);await assertClosed();
   const result=await pack.install(game,stage,records,backup,release,progress);
   if(!result.files.length&&prev?.tag===release.tag)return {message:'Уже установлена актуальная версия.'};
@@ -85,7 +85,8 @@ app.whenReady().then(async()=>{
  bind('status',status);
  bind('choose',()=>exclusive(async()=>{const a=await dialog.showOpenDialog(win,{properties:['openDirectory']});if(a.canceled)return {};const p=await validGame(a.filePaths[0]);if(!p)throw Error('Это не папка CS2');game=p;store.game=game;await save();return {message:'Папка выбрана'};}));
  bind('check',()=>exclusive(check));
- bind('install',()=>exclusive(runInstall));
+ bind('install',()=>exclusive(()=>runInstall()));
+ bind('import-pack',()=>exclusive(async()=>{const a=await dialog.showOpenDialog(win,{properties:['openFile'],filters:[{name:'Kokk Fenix ZIP',extensions:['zip']}]});if(a.canceled)return {message:'Отменено'};return runInstall(a.filePaths[0]);}));
  bind('rollback',()=>exclusive(rollback));
  bind('play',()=>exclusive(play));
  bind('app-update',()=>exclusive(async()=>{if(!app.isPackaged)return {message:'Самообновление доступно в установленном EXE'};await autoUpdater.checkForUpdates();return {message:'Проверка обновления лаунчера выполнена.'};}));
