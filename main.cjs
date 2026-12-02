@@ -103,7 +103,7 @@ async function auditInstall(){
  await assertClosed();
  if(!old.manifest)return {message:'Для этой старой установки нет полного манифеста. Установи исходный ZIP той же версии или обнови сборку, чтобы включить полную проверку.'};
  const r=await pack.audit(game,old.manifest,progress);
- const labels={missing:'нет файла',changed:'изменён',unreadable:'недоступен'};
+ const labels={missing:'нет файла',changed:'изменён',unreadable:'недоступен',inactive:'MetaMod не подключён (возможен сброс Steam)'};
  const detail=r.issues.slice(0,30).map(x=>labels[x.kind]+': '+x.rel).join('\n');
  return {message:'Целостность: '+r.ok+' из '+r.total+' файлов совпадают. '+r.issues.length+' отклонений.'+(detail?'\n'+detail:'')+(r.issues.length>30?'\nЕщё '+(r.issues.length-30)+' отклонений.':'')+(r.issues.length?'\nИзменения конфигов могут быть намеренными. Восстановление выполняется отдельно.':'')};
 }
@@ -123,6 +123,7 @@ async function diagnose(){
  for(const rel of required){try{const st=await fs.lstat(path.join(game,rel));lines.push((st.isFile()&&!st.isSymbolicLink()?'Есть: ':'Некорректный файл: ')+rel)}catch(e){lines.push((e.code==='ENOENT'?'Нет: ':'Недоступен: ')+rel)}}
  try{const r=await exec('tasklist.exe',['/FI','IMAGENAME eq cs2.exe','/FO','CSV','/NH'],{windowsHide:true});lines.push('CS2 запущена: '+(/"cs2\\.exe"/i.test(r.stdout)?'да':'нет'))}catch{lines.push('Процесс CS2: не удалось проверить')}
  try{const st=await fs.lstat(path.join(game,'addons','counterstrikesharp','plugins','KokkBridge','kokk_runtime.log'));lines.push(st.isFile()&&!st.isSymbolicLink()?'Журнал KokkBridge обновлён: '+st.mtime.toISOString():'Журнал KokkBridge: некорректный файл')}catch{lines.push('Журнал KokkBridge: недоступен')}
+ const activation=await pack.metamodStatus(game);lines.push('MetaMod в gameinfo.gi: '+(activation==='ok'?'подключён':activation==='inactive'?'не подключён; восстанови сборку':'файл отсутствует или недоступен'));
  lines.push('Наличие файлов не подтверждает работу ИИ. Подтверждение появляется после запуска карты.');
  return {message:lines.join('\n')};
 }
@@ -131,6 +132,7 @@ async function rollback(){
  await assertClosed();
  const a=await dialog.showMessageBox(win,{type:'question',buttons:['Откатить','Отмена'],cancelId:1,message:'Восстановить предыдущие файлы?'});
  if(a.response!==0)return {message:'Отменено'};
+ await assertClosed();
  const state=JSON.parse(await fs.readFile(path.join(old.backup,'state.json'),'utf8'));
  await pack.restore(game,old.backup,state);if(old.previous)store.games[game]=old.previous;else delete store.games[game];await save();
  return {message:'Предыдущие файлы восстановлены.'};
@@ -140,6 +142,7 @@ async function saveProfile(profile,use){if(typeof use!=='boolean')throw Error('�
 async function play(map='de_dust2',requested='solo'){
  const sessionMode=sessions.mode(requested),shared=sessionMode!=='solo';
  if(!game||!current())throw Error('Сначала установи сборку через лаунчер.');
+ if(await pack.metamodStatus(game)!=='ok')throw Error('MetaMod не подключён в gameinfo.gi. Steam мог сбросить файл. Восстанови сборку в лаунчере перед тренировкой.');
  const {mode}=await mapCatalog.validateMap(game,map);
  if(!steam)throw Error('Steam не найден.');
  await assertClosed();
