@@ -15,6 +15,6 @@ The launcher reads the latest stable release of [KokkFenix-pack](https://github.
 The first pack release must come from a tested local portable export, with permission to redistribute all included components. The launcher does not yet implement multiplayer authorization, bot behavior changes, or a publisher GUI. Windows installation and update tests are required before release.
 
 ## Map thumbnails
-Screenshots supplied for CS2 projects by https://github.com/ghostcap-gaming/cs2-map-images (pinned commit 2b24f0bef2977698a168a1b52c8e2f50fcbf32e3). Run `npm run maps` for local UI development. CS2 artwork belongs to its respective owners. The launcher bundles nine verified PNGs, without a runtime image service.
+Screenshots supplied for CS2 projects by https://github.com/ghostcap-gaming/cs2-map-images (pinned commit 2b24f0bef2977698a168a1b52c8e2f50fcbf32e3). Run `npm run maps` for local UI development. CS2 artwork belongs to its respective owners. The launcher bundles nine verified PNG, JPEG and WebP images, without a runtime image service.
 
 Local practice activation waits for a fresh KokkBridge runtime log with a ready, single-human LAN gate, then sends one `all` request using the existing plugin file interface. The UI reports confirmation only when the plugin logs success. Manual activation is the fallback; no multiplayer restrictions are changed.
