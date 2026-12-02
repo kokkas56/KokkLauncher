@@ -4,6 +4,7 @@ contextBridge.exposeInMainWorld('kokk',Object.freeze({
  choose:()=>ipcRenderer.invoke('choose'),
  check:()=>ipcRenderer.invoke('check'),
  install:()=>ipcRenderer.invoke('install'),
+ importPack:()=>ipcRenderer.invoke('import-pack'),
  rollback:()=>ipcRenderer.invoke('rollback'),
  play:()=>ipcRenderer.invoke('play'),
  appUpdate:()=>ipcRenderer.invoke('app-update'),
