@@ -63,14 +63,15 @@ async function runInstall(local=null,repair=false){
   const records=await pack.unpack(archive,stage);
   if(repair&&prev?.manifest){const canonical=xs=>JSON.stringify(xs.map(x=>[x.rel.toLowerCase(),x.sha.toLowerCase()]).sort((a,b)=>a[0].localeCompare(b[0])));if(canonical(records)!==canonical(prev.manifest))throw Error('Содержимое ZIP не совпадает с установленной версией. Используй обновление отдельно.');}
   await assertClosed();
-  const result=await pack.install(game,stage,records,backup,release,progress);
+  const result=await pack.install(game,stage,records,backup,release,progress,prev?.tag!==release.tag?(prev?.manifest||[]):[]);
   if(!result.files.length&&prev?.tag===release.tag){
    store.games[game]={...prev,manifest:records};try{await save()}catch(e){store.games[game]=prev;throw e}finally{await fs.rm(backup,{recursive:true,force:true}).catch(()=>{})}
    return {message:'Файлы уже соответствуют пакету. Манифест проверки сохранён.'};
   }
   store.games[game]={tag:release.tag,backup,previous:prev,manifest:records};
   try{await save()}catch(e){await pack.restore(game,backup,result);if(prev)store.games[game]=prev;else delete store.games[game];throw e}
-  return {message:'Установлено: '+release.tag};
+  const removed=result.files.filter(x=>x.removed).length;const kept=result.preserved||[];
+  return {message:'Установлено: '+release.tag+'\nУстаревших файлов удалено: '+removed+(kept.length?'\nСохранены изменённые старые файлы: '+kept.length+'\n'+kept.slice(0,15).join('\n'):'')+(!prev?.manifest&&prev?'\nСтарый манифест отсутствует: неизвестные файлы не удалялись.':'')};
  }finally{await fs.rm(temp,{recursive:true,force:true}).catch(()=>{})}
 }
 async function auditInstall(){
