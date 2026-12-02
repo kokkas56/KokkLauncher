@@ -8,7 +8,7 @@
   "main": "main.cjs",
   "scripts": {
     "start": "electron .",
-    "check": "node --check main.cjs && node --check preload.cjs && node --check renderer.cjs && node --check pack.cjs && node --check practice.cjs && node --check scripts/fetch-map-images.cjs && node --check map-catalog.cjs && node --test tests/*.test.cjs",
+    "check": "node --check main.cjs && node --check preload.cjs && node --check renderer.cjs && node --check pack.cjs && node --check practice.cjs && node --check scripts/fetch-map-images.cjs && node --check map-catalog.cjs && node --check ai-profile.cjs && node --test tests/*.test.cjs",
     "dist": "npm run maps && electron-builder --win nsis --x64 --publish never",
     "maps": "node scripts/fetch-map-images.cjs"
   },
@@ -37,7 +37,8 @@
       "maps/*.png",
       "maps/*.jpg",
       "maps/*.webp",
-      "map-catalog.cjs"
+      "map-catalog.cjs",
+      "ai-profile.cjs"
     ],
     "win": {
       "target": [
