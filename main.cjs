@@ -8,6 +8,7 @@ const {execFile,spawn}=require('node:child_process');
 const {promisify}=require('node:util');
 const pack=require('./pack.cjs');
 const practice=require('./practice.cjs');
+const mapCatalog=require('./map-catalog.cjs');
 let practiceWatch=null;
 const exec=promisify(execFile);
 let win,game='',steam='',latest=null,store={},busy=false;
@@ -38,7 +39,7 @@ async function autoGame(){
  return '';
 }
 function current(){return store.games[game]||null}
-function status(){return {game,installed:current()?.tag||'',latest:latest?.tag||'',notes:latest?.notes||'',appVersion:app.getVersion()}}
+async function status(){return {mapInventory:await mapCatalog.installedMaps(game),game,installed:current()?.tag||'',latest:latest?.tag||'',notes:latest?.notes||'',appVersion:app.getVersion()}}
 async function assertClosed(){const r=await exec('tasklist.exe',['/FI','IMAGENAME eq cs2.exe','/FO','CSV','/NH'],{windowsHide:true});if(/"cs2\.exe"/i.test(r.stdout))throw Error('Закрой CS2 перед установкой или откатом.')}
 async function exclusive(fn){if(busy)throw Error('Другая операция уже выполняется');busy=true;try{return await fn()}finally{busy=false}}
 function bind(channel,fn){ipcMain.handle(channel,(e,...args)=>{if(!win||e.sender!==win.webContents||e.senderFrame!==win.webContents.mainFrame)throw Error('Недопустимый источник');return fn(...args)})}
@@ -72,13 +73,13 @@ async function rollback(){
  return {message:'Предыдущие файлы восстановлены.'};
 }
 async function play(map='de_dust2'){
- if(!['de_dust2','de_mirage','de_inferno','de_nuke','de_ancient','de_anubis','de_overpass','cs_office','cs_italy'].includes(map))throw Error('Неизвестная карта');
  if(!game||!current())throw Error('Сначала установи сборку через лаунчер.');
+ const {mode}=await mapCatalog.validateMap(game,map);
  if(!steam)throw Error('Steam не найден.');
  await assertClosed();
  if(practiceWatch)practiceWatch.abort();
  const watch=new AbortController();practiceWatch=watch;const since=Date.now();
- const child=spawn(path.join(steam,'steam.exe'),['-applaunch','730','-insecure','-maxplayers_override','32','-console','+sv_lan','1','+game_type','0','+game_mode','1','+map',map,'+sv_cheats','1','+exec_async','fenix_kokk'],{detached:true,stdio:'ignore'});
+ const child=spawn(path.join(steam,'steam.exe'),['-applaunch','730','-insecure','-maxplayers_override','32','-console','+sv_lan','1','+game_type',mode[0],'+game_mode',mode[1],'+map',map,'+sv_cheats','1','+exec_async','fenix_kokk'],{detached:true,stdio:'ignore'});
  await new Promise((resolve,reject)=>{child.once('spawn',resolve);child.once('error',reject)});child.unref();
  const isRunning=async()=>{const r=await exec('tasklist.exe',['/FI','IMAGENAME eq cs2.exe','/FO','CSV','/NH'],{windowsHide:true});return /"cs2\.exe"/i.test(r.stdout);};
  practice.activate({game,map,since,progress,signal:watch.signal,isRunning}).catch(e=>progress('ИИ: не подтверждён. '+e.message));

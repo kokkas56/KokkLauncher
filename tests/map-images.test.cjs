@@ -16,10 +16,10 @@ test('reject a wrong hash or image format',()=>{
  assert.throws(()=>verifyImage('test',b,'0'.repeat(40),'jpg'),/SHA mismatch/);
  assert.throws(()=>verifyImage('test',b,sha,'png'),/Invalid image format/);
 });
-test('all nine map cards reference packaged image formats',()=>{
+test('all catalog map cards reference packaged image formats',()=>{
  const html=fs.readFileSync('index.html','utf8');
  const pkg=JSON.parse(fs.readFileSync('package.json','utf8'));
- assert.equal(maps.length,9);
+ assert.equal(maps.length,25);
  for(const [id,sha,ext] of maps){
   assert.match(sha,/^[a-f0-9]{40}$/);
   assert.ok(html.includes('maps/'+id+'.'+ext));
