@@ -26,7 +26,7 @@ function updateMap(){
   b.hidden=!match;if(match)count++;
  }
  $('mapCount').textContent='Показано: '+count+' из '+cards().length+(inventory.known?' · установлено: '+inventory.ids.length:'');
- $('play').disabled=busy||!lastStatus.game||!lastStatus.installed||selected?.dataset.available==='no';
+ $('play').disabled=busy||!lastStatus.game||!lastStatus.installed||selected?.dataset.available==='no'||profileDirty;
 }
 let lastStatus={};
 function renderLan(s){const select=$('lanAddress'),old=select.value;select.replaceChildren();for(const address of s.lanAddresses||[]){const o=document.createElement('option');o.value=address;o.textContent=address;select.append(o);}if([...select.options].some(o=>o.value===old))select.value=old;$('lanInvite').hidden=!$('privateLan').checked&&!s.lanReady;$('copyLanInvite').disabled=busy||!s.lanReady||!select.value;$('lanState').textContent=s.lanReady?'ИИ подтверждён. Сетевую доступность проверь с другом.':'Команда доступна после подтверждения полного пресета ИИ.';$('play').textContent=$('privateLan').checked?'▶　 СОЗДАТЬ LAN-ТРЕНИРОВКУ':'▶　 ИГРАТЬ ЛОКАЛЬНО';}
@@ -41,9 +41,20 @@ function renderMaps(s){
 }
 $('mapCards').addEventListener('click',e=>{const b=e.target.closest('[data-map]');if(!b||busy)return;selectedMap=b.dataset.map;updateMap();});
 for(const id of ['mapSearch','mapFilter','mapTeamFilter','mapTimeFilter','installedOnly'])$(id).addEventListener('input',updateMap);
-const tabs={home:'Тренировка',settings:'Сборка и настройки',developer:'Разработчик'};
+const tabs={home:'Тренировка',settings:'Сборка и настройки',ai:'Настройки ИИ',developer:'Разработчик'};
+const profilePresets={active:{chat:true,pace:3,banter:true,names:true,retaliation:5,ping:'hold',support:true,sectors:true,adaptive:true,intensity:3},balanced:{chat:true,pace:2,banter:true,names:true,retaliation:4,ping:'hold',support:true,sectors:true,adaptive:true,intensity:2},quiet:{chat:false,pace:1,banter:false,names:true,retaliation:0,ping:'follow',support:true,sectors:true,adaptive:true,intensity:1}};
+const profileFields={chat:'aiChat',pace:'aiPace',banter:'aiBanter',names:'aiNames',retaliation:'aiRetaliation',ping:'aiPing',support:'aiSupport',sectors:'aiSectors',adaptive:'aiAdaptive',intensity:'aiIntensity'};
+let profileInitialized=false,profileDirty=false;
+function writeProfile(p){for(const [k,id] of Object.entries(profileFields)){const e=$(id);if(typeof p[k]==='boolean')e.checked=p[k];else e.value=String(p[k]);}}
+function readProfile(){return Object.fromEntries(Object.entries(profileFields).map(([k,id])=>{const e=$(id);return [k,e.type==='checkbox'?e.checked:k==='ping'?e.value:Number(e.value)];}));}
+function dirtyProfile(){profileDirty=true;$('profileState').textContent='Есть несохранённые изменения. Сохрани перед запуском.';updateMap();}
+function initProfile(s){if(profileInitialized)return;writeProfile(s.aiProfile||profilePresets.active);$('profileEnabled').checked=s.profileEnabled===true;profileInitialized=true;$('profileState').textContent='Профиль загружен.';}
+$('aiPreset').onchange=()=>{const p=profilePresets[$('aiPreset').value];if(p){writeProfile(p);$('profileEnabled').checked=true;dirtyProfile();}};
+for(const id of Object.values(profileFields))$(id).onchange=()=>{$('aiPreset').value='custom';dirtyProfile();};
+$('profileEnabled').onchange=dirtyProfile;
+$('saveProfile').onclick=()=>run(async()=>{const r=await window.kokk.saveProfile(readProfile(),$('profileEnabled').checked);profileDirty=false;$('profileState').textContent=r.message;return r;});
 for(const b of document.querySelectorAll('[data-tab]'))b.addEventListener('click',()=>{for(const [id,name] of Object.entries(tabs)){$(id).hidden=id!==b.dataset.tab;}for(const nav of document.querySelectorAll('[data-tab]'))nav.classList.toggle('active',nav===b);$('heading').textContent=tabs[b.dataset.tab];$('subtitle').hidden=b.dataset.tab!=='home';});
-function render(s){$('gameStatus').textContent=s.game?'Найдено ✓':'Не найдено';$('folder').textContent=s.game||'CS2 не найдена';$('version').textContent=s.installed||'Не установлена';$('release').textContent=(s.packCheckError?'Ошибка проверки: '+s.packCheckError+'\n':'')+(s.latest?(s.latest===s.installed?'Актуальная версия: ':'Доступно: ')+s.latest+'\n'+(s.notes||''):s.packCheckError?'Статус релиза неизвестен':'Нет опубликованной стабильной сборки');$('appVersion').textContent='Лаунчер '+(s.appVersion||'');$('install').disabled=busy||!s.game||!s.latest;$('play').disabled=busy||!s.game||!s.installed;$('importPack').disabled=busy||!s.game;$('rollback').disabled=busy||!s.installed;$('audit').disabled=busy||!s.installed;$('repair').disabled=busy||!s.installed;$('diagnose').disabled=busy||!s.game;$('publish').disabled=busy||!$('reviewed').checked;renderMaps(s);renderLan(s);}
+function render(s){$('gameStatus').textContent=s.game?'Найдено ✓':'Не найдено';$('folder').textContent=s.game||'CS2 не найдена';$('version').textContent=s.installed||'Не установлена';$('release').textContent=(s.packCheckError?'Ошибка проверки: '+s.packCheckError+'\n':'')+(s.latest?(s.latest===s.installed?'Актуальная версия: ':'Доступно: ')+s.latest+'\n'+(s.notes||''):s.packCheckError?'Статус релиза неизвестен':'Нет опубликованной стабильной сборки');$('appVersion').textContent='Лаунчер '+(s.appVersion||'');$('install').disabled=busy||!s.game||!s.latest;$('play').disabled=busy||!s.game||!s.installed;$('importPack').disabled=busy||!s.game;$('rollback').disabled=busy||!s.installed;$('audit').disabled=busy||!s.installed;$('repair').disabled=busy||!s.installed;$('diagnose').disabled=busy||!s.game;$('publish').disabled=busy||!$('reviewed').checked;initProfile(s);renderMaps(s);renderLan(s);}
 async function run(fn){if(busy)return;busy=true;for(const b of document.querySelectorAll('button'))b.disabled=true;try{const result=await fn();if(result&&result.message)$('log').textContent=result.message;}catch(e){$('log').textContent=e.message;}finally{busy=false;for(const b of document.querySelectorAll('button'))b.disabled=false;try{render(await window.kokk.status());}catch(e){$('log').textContent=e.message;}}}
 for(const id of ['choose','check','install','importPack','rollback','audit','repair','diagnose','appUpdate'])$(id).onclick=()=>run(()=>window.kokk[id]());
 $('privateLan').onchange=()=>renderLan(lastStatus);
