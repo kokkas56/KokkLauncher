@@ -41,7 +41,7 @@ function renderMaps(s){
 }
 $('mapCards').addEventListener('click',e=>{const b=e.target.closest('[data-map]');if(!b||busy)return;selectedMap=b.dataset.map;updateMap();});
 for(const id of ['mapSearch','mapFilter','mapTeamFilter','mapTimeFilter','installedOnly'])$(id).addEventListener('input',updateMap);
-const tabs={home:'Тренировка',settings:'Сборка и настройки',ai:'Настройки ИИ',developer:'Разработчик'};
+const tabs={home:'Тренировка',settings:'Сборка и настройки',ai:'Настройки ИИ',stats:'Статистика',developer:'Разработчик'};
 const profilePresets={active:{chat:true,pace:3,banter:true,names:true,retaliation:5,ping:'hold',support:true,sectors:true,adaptive:true,intensity:3},balanced:{chat:true,pace:2,banter:true,names:true,retaliation:4,ping:'hold',support:true,sectors:true,adaptive:true,intensity:2},quiet:{chat:false,pace:1,banter:false,names:true,retaliation:0,ping:'follow',support:true,sectors:true,adaptive:true,intensity:1}};
 const profileFields={chat:'aiChat',pace:'aiPace',banter:'aiBanter',names:'aiNames',retaliation:'aiRetaliation',ping:'aiPing',support:'aiSupport',sectors:'aiSectors',adaptive:'aiAdaptive',intensity:'aiIntensity'};
 let profileInitialized=false,profileDirty=false;
@@ -53,7 +53,39 @@ $('aiPreset').onchange=()=>{const p=profilePresets[$('aiPreset').value];if(p){wr
 for(const id of Object.values(profileFields))$(id).onchange=()=>{$('aiPreset').value='custom';dirtyProfile();};
 $('profileEnabled').onchange=dirtyProfile;
 $('saveProfile').onclick=()=>run(async()=>{const r=await window.kokk.saveProfile(readProfile(),$('profileEnabled').checked);profileDirty=false;$('profileState').textContent=r.message;return r;});
-for(const b of document.querySelectorAll('[data-tab]'))b.addEventListener('click',()=>{for(const [id,name] of Object.entries(tabs)){$(id).hidden=id!==b.dataset.tab;}for(const nav of document.querySelectorAll('[data-tab]'))nav.classList.toggle('active',nav===b);$('heading').textContent=tabs[b.dataset.tab];$('subtitle').hidden=b.dataset.tab!=='home';});
+let telemetryData={rounds:[],perf:[]},statsReading=false;
+const stamp=ts=>new Date(ts).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'});
+function option(select,value,label){const o=document.createElement('option');o.value=value;o.textContent=label;select.append(o);}
+function tableRow(body,values,team){const tr=document.createElement('tr');if(team)tr.dataset.team=String(team);for(const value of values){const td=document.createElement('td');td.textContent=String(value);tr.append(td);}body.append(tr);}
+function showRound(){
+ const session=$('statsSession').value,round=Number($('statsRound').value);
+ const r=telemetryData.rounds.find(x=>x.session===session&&x.round===round);const body=$('statsPlayers');body.replaceChildren();
+ if(r)for(const p of [...r.players].sort((a,b)=>a.team-b.team||b.kills-a.kills||a.slot-b.slot))tableRow(body,[(p.bot?'BOT · ':'')+(p.name||'Без имени')+' · '+(p.team===2?'T':'CT'),p.kills,p.deaths,p.teamkills,p.damage],p.team);
+}
+function showSession(preferredRound){
+ const session=$('statsSession').value,rounds=telemetryData.rounds.filter(x=>x.session===session),sel=$('statsRound');sel.replaceChildren();
+ for(const r of rounds)option(sel,String(r.round),'Раунд '+r.round+' · '+(r.winner===2?'T':'CT')+' · '+Math.round(r.durationSec)+' сек.');
+ sel.disabled=!rounds.length;if([...sel.options].some(o=>o.value===preferredRound))sel.value=preferredRound;
+ $('statsScore').textContent=rounds.length?'Записанные раунды: T '+rounds.filter(x=>x.winner===2).length+' : '+rounds.filter(x=>x.winner===3).length+' CT ('+rounds.length+')':'Нет записанных раундов для этой сессии.';
+ showRound();
+ const perf=telemetryData.perf.filter(x=>x.session===session),body=$('perfRows');body.replaceChildren();const latest=perf.at(-1);
+ $('perfState').textContent=latest?'Последний замер '+stamp(latest.ts)+' · среднее '+latest.avgMs.toFixed(3)+' мс · максимум '+latest.maxMs.toFixed(3)+' мс · потеряно строк с запуска: '+latest.droppedLogs:'Нет замеров для этой сессии.';
+ for(const p of perf.slice(-12).reverse())tableRow(body,[stamp(p.ts),p.avgMs.toFixed(3),p.maxMs.toFixed(3),p.samples]);
+}
+async function refreshStats(){
+ if(statsReading)return;statsReading=true;$('refreshStats').disabled=true;
+ try{
+  const old=$('statsSession').value,oldRound=$('statsRound').value;telemetryData=await window.kokk.telemetry();
+  const sessions=new Map();for(const r of [...telemetryData.rounds,...telemetryData.perf].sort((a,b)=>b.ts-a.ts))if(!sessions.has(r.session))sessions.set(r.session,r);
+  const sel=$('statsSession');sel.replaceChildren();for(const [id,r] of sessions)option(sel,id,r.map+' · '+stamp(r.ts));
+  sel.disabled=!sessions.size;if(sessions.has(old))sel.value=old;
+  $('statsState').textContent=!telemetryData.available?'Журнал KokkBridge не найден.':!sessions.size?'Нет записей нового формата. Нужен KokkBridge 1.9.6-telemetry-dev и завершённые раунды.':'Данные локального журнала · '+telemetryData.rounds.length+' раундов'+(telemetryData.truncated?' · более старые записи могут отсутствовать.':'.');
+  showSession(sel.value===old?oldRound:undefined);
+ }catch(e){telemetryData={rounds:[],perf:[]};$('statsSession').replaceChildren();$('statsSession').disabled=true;showSession();$('statsState').textContent='Ошибка чтения: '+e.message;}
+ finally{statsReading=false;$('refreshStats').disabled=false;}
+}
+$('refreshStats').onclick=refreshStats;$('statsSession').onchange=()=>showSession();$('statsRound').onchange=showRound;
+for(const b of document.querySelectorAll('[data-tab]'))b.addEventListener('click',()=>{for(const [id,name] of Object.entries(tabs)){$(id).hidden=id!==b.dataset.tab;}for(const nav of document.querySelectorAll('[data-tab]'))nav.classList.toggle('active',nav===b);$('heading').textContent=tabs[b.dataset.tab];$('subtitle').hidden=b.dataset.tab!=='home';if(b.dataset.tab==='stats')refreshStats();});
 function render(s){$('gameStatus').textContent=s.game?'Найдено ✓':'Не найдено';$('folder').textContent=s.game||'CS2 не найдена';$('version').textContent=s.installed||'Не установлена';$('release').textContent=(s.packCheckError?'Ошибка проверки: '+s.packCheckError+'\n':'')+(s.latest?(s.latest===s.installed?'Актуальная версия: ':'Доступно: ')+s.latest+'\n'+(s.notes||''):s.packCheckError?'Статус релиза неизвестен':'Нет опубликованной стабильной сборки');$('appVersion').textContent='Лаунчер '+(s.appVersion||'');$('install').disabled=busy||!s.game||!s.latest;$('play').disabled=busy||!s.game||!s.installed;$('importPack').disabled=busy||!s.game;$('rollback').disabled=busy||!s.installed;$('audit').disabled=busy||!s.installed;$('repair').disabled=busy||!s.installed;$('diagnose').disabled=busy||!s.game;$('publish').disabled=busy||!$('reviewed').checked;initProfile(s);renderMaps(s);renderLan(s);}
 async function run(fn){if(busy)return;busy=true;for(const b of document.querySelectorAll('button'))b.disabled=true;try{const result=await fn();if(result&&result.message)$('log').textContent=result.message;}catch(e){$('log').textContent=e.message;}finally{busy=false;for(const b of document.querySelectorAll('button'))b.disabled=false;try{render(await window.kokk.status());}catch(e){$('log').textContent=e.message;}}}
 for(const id of ['choose','check','install','importPack','rollback','audit','repair','diagnose','appUpdate'])$(id).onclick=()=>run(()=>window.kokk[id]());
