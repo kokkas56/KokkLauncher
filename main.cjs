@@ -47,16 +47,22 @@ async function check(){latest=await pack.latest();return {message:latest?'Дос
 async function runInstall(local=null,repair=false){
  if(!game||(!latest&&!local))throw Error('Выбери CS2 и проверь обновления.');
  await assertClosed();
- const release=local?{tag:'local-'+(await pack.fileHash(local)).slice(0,12)}:latest;
- if(repair&&current()?.tag!==release.tag)throw Error('Для восстановления нужна точно установленная версия. Используй исходный ZIP или обновление отдельно.');
+ const localHash=local?await pack.fileHash(local):null;
+ let release=local?{tag:'local-'+localHash.slice(0,12)}:latest;
+ if(repair&&current()?.tag!==release.tag){
+  if(!local||!current()?.manifest)throw Error('Для восстановления нужна точно установленная версия. Используй исходный ZIP или обновление отдельно.');
+  release={tag:current().tag};
+ }
  const answer=await dialog.showMessageBox(win,{type:'question',buttons:['Установить','Отмена'],defaultId:0,cancelId:1,message:(repair?'Восстановить ':'Установить ')+release.tag+'?',detail:'Изменённые файлы, включая настройки, будут сохранены в резервную копию и заменены файлами из пакета.'});
  if(answer.response!==0)return {message:'Отменено'};
  const temp=await fs.mkdtemp(path.join(os.tmpdir(),'KokkLauncher-'));const prev=current();
  const backup=path.join(app.getPath('userData'),'backups',crypto.randomUUID());
  try{
   const archive=path.join(temp,'pack.zip'),stage=path.join(temp,'payload');await fs.mkdir(stage);
-  if(local){const st=await fs.stat(local);if(!st.isFile()||st.size<1||st.size>1024*1024*1024)throw Error('Некорректный размер ZIP');await fs.copyFile(local,archive);}else await pack.download(release,archive,progress);progress('Проверка файлов…');
-  const records=await pack.unpack(archive,stage);await assertClosed();
+  if(local){const st=await fs.stat(local);if(!st.isFile()||st.size<1||st.size>1024*1024*1024)throw Error('Некорректный размер ZIP');await fs.copyFile(local,archive);if(await pack.fileHash(archive)!==localHash)throw Error('ZIP изменился во время копирования');}else await pack.download(release,archive,progress);progress('Проверка файлов…');
+  const records=await pack.unpack(archive,stage);
+  if(repair&&prev?.manifest){const canonical=xs=>JSON.stringify(xs.map(x=>[x.rel.toLowerCase(),x.sha.toLowerCase()]).sort((a,b)=>a[0].localeCompare(b[0])));if(canonical(records)!==canonical(prev.manifest))throw Error('Содержимое ZIP не совпадает с установленной версией. Используй обновление отдельно.');}
+  await assertClosed();
   const result=await pack.install(game,stage,records,backup,release,progress);
   if(!result.files.length&&prev?.tag===release.tag){
    store.games[game]={...prev,manifest:records};try{await save()}catch(e){store.games[game]=prev;throw e}finally{await fs.rm(backup,{recursive:true,force:true}).catch(()=>{})}
