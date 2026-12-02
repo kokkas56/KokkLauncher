@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld('kokk',Object.freeze({
  repair:()=>ipcRenderer.invoke('repair'),
  diagnose:()=>ipcRenderer.invoke('diagnose'),
  play:(map,privateLan)=>ipcRenderer.invoke('play',map,privateLan),
+ saveProfile:(profile,use)=>ipcRenderer.invoke('save-profile',profile,use),
  copyLanInvite:address=>ipcRenderer.invoke('copy-lan-invite',address),
  appUpdate:()=>ipcRenderer.invoke('app-update'),
  inspectRelease:version=>ipcRenderer.invoke('developer-inspect',version),
