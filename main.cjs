@@ -36,10 +36,10 @@ async function autoGame(){
  return '';
 }
 function current(){return store.games[game]||null}
-function status(){return {game,installed:current()?.tag||'',latest:latest?.tag||'',notes:latest?.notes||''}}
+function status(){return {game,installed:current()?.tag||'',latest:latest?.tag||'',notes:latest?.notes||'',appVersion:app.getVersion()}}
 async function assertClosed(){const r=await exec('tasklist.exe',['/FI','IMAGENAME eq cs2.exe','/FO','CSV','/NH'],{windowsHide:true});if(/"cs2\.exe"/i.test(r.stdout))throw Error('Закрой CS2 перед установкой или откатом.')}
 async function exclusive(fn){if(busy)throw Error('Другая операция уже выполняется');busy=true;try{return await fn()}finally{busy=false}}
-function bind(channel,fn){ipcMain.handle(channel,(e)=>{if(!win||e.sender!==win.webContents||e.senderFrame!==win.webContents.mainFrame)throw Error('Недопустимый источник');return fn()})}
+function bind(channel,fn){ipcMain.handle(channel,(e,...args)=>{if(!win||e.sender!==win.webContents||e.senderFrame!==win.webContents.mainFrame)throw Error('Недопустимый источник');return fn(...args)})}
 async function check(){latest=await pack.latest();return {message:latest?'Доступна версия '+latest.tag:'Первый релиз сборки ещё не опубликован.'}}
 async function runInstall(local=null){
  if(!game||(!latest&&!local))throw Error('Выбери CS2 и проверь обновления.');
@@ -69,18 +69,62 @@ async function rollback(){
  await pack.restore(game,old.backup,state);if(old.previous)store.games[game]=old.previous;else delete store.games[game];await save();
  return {message:'Предыдущие файлы восстановлены.'};
 }
-async function play(){
+async function play(map='de_dust2'){
+ if(!['de_dust2','de_mirage','de_inferno','de_nuke','de_ancient','de_anubis','de_overpass','cs_office','cs_italy'].includes(map))throw Error('Неизвестная карта');
  if(!game||!current())throw Error('Сначала установи сборку через лаунчер.');
  if(!steam)throw Error('Steam не найден.');
  await assertClosed();
- const child=spawn(path.join(steam,'steam.exe'),['-applaunch','730','-insecure','-maxplayers_override','32','-console','+sv_lan','1','+game_type','0','+game_mode','1','+map','de_dust2','+sv_cheats','1','+exec_async','fenix_kokk','+css_kokk_all'],{detached:true,stdio:'ignore'});
+ const child=spawn(path.join(steam,'steam.exe'),['-applaunch','730','-insecure','-maxplayers_override','32','-console','+sv_lan','1','+game_type','0','+game_mode','1','+map',map,'+sv_cheats','1','+exec_async','fenix_kokk','+css_kokk_all'],{detached:true,stdio:'ignore'});
  await new Promise((resolve,reject)=>{child.once('spawn',resolve);child.once('error',reject)});child.unref();
- return {message:'Запрошен запуск локальной тренировки Dust II (-insecure). Если после загрузки F6 или Kokk не активировались, введи sv_lan 1; sv_cheats 1; exec_async fenix_kokk, затем css_kokk_all.'};
+ return {message:'Запрошен запуск локальной тренировки '+map+' (-insecure). Если после загрузки F6 или Kokk не активировались, введи sv_lan 1; sv_cheats 1; exec_async fenix_kokk, затем css_kokk_all.'};
 }
+const PACK_REPO='kokkas56/KokkFenix-pack';
+function tagFor(version){if(typeof version!=='string'||version.length>40||!/^\d+\.\d+\.\d+$/.test(version))throw Error('Укажи версию в формате 1.9.2');return 'pack-'+version;}
+async function ghOwner(){
+ for(const candidate of ['gh.exe',path.join(process.env.ProgramFiles||'C:\\Program Files','GitHub CLI','gh.exe')]){
+  try{const r=await exec(candidate,['api','user','--hostname','github.com','--jq','.login'],{windowsHide:true,timeout:20000});
+   if(r.stdout.trim().toLowerCase()!=='kokkas56')throw Error('В GitHub CLI нужен аккаунт kokkas56');
+   return candidate;
+  }catch(e){if(e.message==='В GitHub CLI нужен аккаунт kokkas56')throw e;}
+ }
+ throw Error('GitHub CLI недоступен или не авторизован. Выполни gh auth login в PowerShell.');
+}
+async function ghRun(gh,args,timeout=60000){try{return await exec(gh,args,{windowsHide:true,timeout,maxBuffer:2*1024*1024})}catch(e){throw Error((e.stderr||e.message||'Ошибка GitHub').toString().slice(0,1200));}}
+async function developerDraft(version,notes){
+ const tag=tagFor(version);
+ if(typeof notes!=='string'||notes.length>3000||notes.includes('\0'))throw Error('Некорректный список изменений');
+ const gh=await ghOwner();
+ const a=await dialog.showOpenDialog(win,{properties:['openFile'],filters:[{name:'Kokk Fenix ZIP',extensions:['zip']}]});if(a.canceled)return {message:'Отменено'};
+ const file=a.filePaths[0];const st=await fs.stat(file);if(!st.isFile()||st.size<1||st.size>1024*1024*1024)throw Error('Некорректный размер ZIP');
+ const tmp=await fs.mkdtemp(path.join(os.tmpdir(),'kokk-release-'));
+ try{
+  const asset=path.join(tmp,'Kokk_Fenix_Windows.zip');await fs.copyFile(file,asset);const stage=path.join(tmp,'stage');await fs.mkdir(stage);
+  progress('Проверка архива…');const files=await pack.unpack(asset,stage);
+  const answer=await dialog.showMessageBox(win,{type:'question',buttons:['Создать черновик','Отмена'],cancelId:1,defaultId:1,message:'Загрузить '+tag+'?',detail:files.length+' проверенных файлов. Архив останется в черновике до отдельного подтверждения.'});
+  if(answer.response!==0)return {message:'Отменено'};
+  const noteFile=path.join(tmp,'notes.txt');await fs.writeFile(noteFile,notes||'Training pack update','utf8');
+  progress('Загрузка черновика на GitHub…');
+  await ghRun(gh,['release','create',tag,asset,'--repo',PACK_REPO,'--target','main','--title','Kokk Fenix '+version,'--notes-file',noteFile,'--draft'],900000);
+  return {message:'Черновик '+tag+' создан. Протестируй его перед публикацией.'};
+ }finally{await fs.rm(tmp,{recursive:true,force:true}).catch(()=>{})}
+}
+async function developerPublish(version,reviewed){
+ const tag=tagFor(version);if(reviewed!==true)throw Error('Подтверди проверку сборки и лицензий');
+ const gh=await ghOwner();
+ const r=await ghRun(gh,['release','view',tag,'--repo',PACK_REPO,'--json','tagName,isDraft,assets']);
+ const info=JSON.parse(r.stdout);if(info.tagName!==tag||!info.isDraft)throw Error('Не найден черновик '+tag);
+ const assets=info.assets.filter(a=>a.name==='Kokk_Fenix_Windows.zip');if(assets.length!==1||assets[0].size<=0)throw Error('В черновике нет готового ZIP');
+ const answer=await dialog.showMessageBox(win,{type:'warning',buttons:['Опубликовать','Отмена'],cancelId:1,defaultId:1,message:'Опубликовать '+tag+' для всех игроков?',detail:'Проверь, что архив протестирован, не содержит секретов и все компоненты разрешены к распространению.'});
+ if(answer.response!==0)return {message:'Отменено'};
+ await ghRun(gh,['release','edit',tag,'--repo',PACK_REPO,'--draft=false','--latest']);
+ latest=await pack.latest().catch(()=>null);
+ return {message:'Релиз '+tag+' опубликован. Игроки получат его через проверку обновлений.'};
+}
+
 app.whenReady().then(async()=>{
  if(process.platform!=='win32'){dialog.showErrorBox('KokkLauncher','Требуется Windows x64.');app.quit();return}
  await load();steam=await steamRoot();game=await validGame(store.game)||await autoGame();
- win=new BrowserWindow({width:760,height:660,minWidth:640,minHeight:600,backgroundColor:'#13171c',autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
+ win=new BrowserWindow({width:1060,height:760,minWidth:740,minHeight:600,backgroundColor:'#13171c',autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
  win.webContents.setWindowOpenHandler(()=>({action:'deny'}));win.webContents.on('will-navigate',e=>e.preventDefault());
  bind('status',status);
  bind('choose',()=>exclusive(async()=>{const a=await dialog.showOpenDialog(win,{properties:['openDirectory']});if(a.canceled)return {};const p=await validGame(a.filePaths[0]);if(!p)throw Error('Это не папка CS2');game=p;store.game=game;await save();return {message:'Папка выбрана'};}));
@@ -88,7 +132,9 @@ app.whenReady().then(async()=>{
  bind('install',()=>exclusive(()=>runInstall()));
  bind('import-pack',()=>exclusive(async()=>{const a=await dialog.showOpenDialog(win,{properties:['openFile'],filters:[{name:'Kokk Fenix ZIP',extensions:['zip']}]});if(a.canceled)return {message:'Отменено'};return runInstall(a.filePaths[0]);}));
  bind('rollback',()=>exclusive(rollback));
- bind('play',()=>exclusive(play));
+ bind('play',map=>exclusive(()=>play(map)));
+ bind('developer-draft',(version,notes)=>exclusive(()=>developerDraft(version,notes)));
+ bind('developer-publish',(version,reviewed)=>exclusive(()=>developerPublish(version,reviewed)));
  bind('app-update',()=>exclusive(async()=>{if(!app.isPackaged)return {message:'Самообновление доступно в установленном EXE'};await autoUpdater.checkForUpdates();return {message:'Проверка обновления лаунчера выполнена.'};}));
  autoUpdater.autoDownload=true;autoUpdater.autoInstallOnAppQuit=false;
  autoUpdater.on('error',e=>progress('Обновление лаунчера: '+e.message));
