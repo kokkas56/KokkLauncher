@@ -1,0 +1,59 @@
+{
+  "name": "kokklauncher",
+  "version": "0.1.0",
+  "productName": "KokkLauncher",
+  "description": "Kokk × FENIX private CS2 training launcher",
+  "author": "Kokk",
+  "private": true,
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "check": "node --check main.cjs && node --check preload.cjs && node --check renderer.cjs && node --check pack.cjs",
+    "dist": "electron-builder --win nsis --x64 --publish never"
+  },
+  "dependencies": {
+    "adm-zip": "0.5.16",
+    "electron-updater": "6.3.9"
+  },
+  "devDependencies": {
+    "electron": "39.2.7",
+    "electron-builder": "26.0.12"
+  },
+  "build": {
+    "appId": "ru.kokk.fenix.launcher",
+    "productName": "KokkLauncher",
+    "artifactName": "KokkLauncher-Setup.${ext}",
+    "files": [
+      "main.cjs",
+      "pack.cjs",
+      "preload.cjs",
+      "index.html",
+      "renderer.cjs",
+      "style.css",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "kokkas56",
+        "repo": "KokkLauncher",
+        "releaseType": "release"
+      }
+    ]
+  }
+}
