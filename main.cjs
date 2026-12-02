@@ -9,6 +9,7 @@ const {promisify}=require('node:util');
 const pack=require('./pack.cjs');
 const practice=require('./practice.cjs');
 const mapCatalog=require('./map-catalog.cjs');
+const aiProfile=require('./ai-profile.cjs');
 let practiceWatch=null,lanSession=null;
 const LAN_PORT=27015;
 function lanAddresses(){return [...new Set(Object.values(os.networkInterfaces()).flat().filter(x=>x&&!x.internal&&x.family==='IPv4').map(x=>x.address).filter(x=>/^10\.|^192\.168\.|^172\.(1[6-9]|2[0-9]|3[01])\./.test(x)))].sort();}
@@ -42,7 +43,7 @@ async function autoGame(){
  return '';
 }
 function current(){return store.games[game]||null}
-async function status(){const mapInventory=await mapCatalog.installedMaps(game);const mapInfo=Object.fromEntries([...new Set([...mapCatalog.catalog.keys(),...mapInventory.ids])].map(id=>[id,mapCatalog.mapInfo(id)]));return {mapInventory,mapInfo,game,installed:current()?.tag||'',latest:latest?.tag||'',notes:latest?.notes||'',packCheckError,lanAddresses:lanAddresses(),lanReady:Boolean(lanSession?.confirmed&&lanSession.game===game),appVersion:app.getVersion()}}
+async function status(){const mapInventory=await mapCatalog.installedMaps(game);const mapInfo=Object.fromEntries([...new Set([...mapCatalog.catalog.keys(),...mapInventory.ids])].map(id=>[id,mapCatalog.mapInfo(id)]));return {mapInventory,mapInfo,game,installed:current()?.tag||'',latest:latest?.tag||'',notes:latest?.notes||'',packCheckError,lanAddresses:lanAddresses(),lanReady:Boolean(lanSession?.confirmed&&lanSession.game===game),aiProfile:storedProfile(),profileEnabled:store.profileEnabled===true,appVersion:app.getVersion()}}
 async function assertClosed(){const r=await exec('tasklist.exe',['/FI','IMAGENAME eq cs2.exe','/FO','CSV','/NH'],{windowsHide:true});if(/"cs2\.exe"/i.test(r.stdout))throw Error('Закрой CS2 перед установкой или откатом.')}
 async function exclusive(fn){if(busy)throw Error('Другая операция уже выполняется');busy=true;try{return await fn()}finally{busy=false}}
 function bind(channel,fn){ipcMain.handle(channel,(e,...args)=>{if(!win||e.sender!==win.webContents||e.senderFrame!==win.webContents.mainFrame)throw Error('Недопустимый источник');return fn(...args)})}
@@ -115,6 +116,8 @@ async function rollback(){
  await pack.restore(game,old.backup,state);if(old.previous)store.games[game]=old.previous;else delete store.games[game];await save();
  return {message:'Предыдущие файлы восстановлены.'};
 }
+function storedProfile(){try{return aiProfile.validate(store.aiProfile)}catch{return {...aiProfile.presets.active}}}
+async function saveProfile(profile,use){if(typeof use!=='boolean')throw Error('Некорректный режим профиля');const p=aiProfile.validate(profile);const old=store.aiProfile,oldUse=store.profileEnabled;store.aiProfile=p;store.profileEnabled=use;try{await save()}catch(e){store.aiProfile=old;store.profileEnabled=oldUse;throw e}return {message:'Профиль сохранён. Применяется при следующем запуске тренировки.'};}
 async function play(map='de_dust2',privateLan=false){
  if(typeof privateLan!=='boolean')throw Error('Некорректный режим запуска');
  if(!game||!current())throw Error('Сначала установи сборку через лаунчер.');
@@ -132,7 +135,7 @@ async function play(map='de_dust2',privateLan=false){
  const child=spawn(path.join(steam,'steam.exe'),['-applaunch','730','-insecure','-maxplayers_override','32','+sv_lan','1',...(privateLan?['-port',String(LAN_PORT),'+sv_password',password]:[]),'+game_type',mode[0],'+game_mode',mode[1],'+map',map,'+sv_cheats','1','+exec_async','fenix_kokk'],{detached:true,stdio:'ignore'});
  try{await new Promise((resolve,reject)=>{child.once('spawn',resolve);child.once('error',reject)});}catch(e){lanSession=null;if(privateLan)await fs.rm(marker,{force:true}).catch(()=>{});throw e;}child.unref();
  const isRunning=async()=>{const r=await exec('tasklist.exe',['/FI','IMAGENAME eq cs2.exe','/FO','CSV','/NH'],{windowsHide:true});return /"cs2\.exe"/i.test(r.stdout);};
- practice.activate({game,map,since,progress,signal:watch.signal,isRunning,privateLan,onConfirmed:()=>{if(privateLan&&lanSession?.game===game&&!watch.signal.aborted){lanSession.confirmed=true;if(win&&!win.isDestroyed())win.webContents.send('pack-status');}}}).catch(e=>progress('ИИ: не подтверждён. '+e.message));
+ practice.activate({game,map,since,progress,signal:watch.signal,isRunning,privateLan,profile:store.profileEnabled===true?storedProfile():null,onConfirmed:()=>{if(privateLan&&lanSession?.game===game&&!watch.signal.aborted){lanSession.confirmed=true;if(win&&!win.isDestroyed())win.webContents.send('pack-status');}}}).catch(e=>progress('ИИ: не подтверждён. '+e.message));
  return {message:(privateLan?'Приватная LAN-карта ':'Локальная карта ')+map+' — ожидаем подтверждения FENIX и Kokk.'};
 }
 const PACK_REPO='kokkas56/KokkFenix-pack';
@@ -202,6 +205,7 @@ app.whenReady().then(async()=>{
  bind('repair',()=>exclusive(repairInstall));
  bind('diagnose',()=>exclusive(diagnose));
  bind('play',(map,privateLan)=>exclusive(()=>play(map,privateLan)));
+ bind('save-profile',(profile,use)=>exclusive(()=>saveProfile(profile,use)));
  bind('copy-lan-invite',address=>exclusive(()=>copyLanInvite(address)));
  bind('developer-inspect',version=>exclusive(()=>developerInspect(version)));
  bind('developer-draft',(version,notes)=>exclusive(()=>developerDraft(version,notes)));
