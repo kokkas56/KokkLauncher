@@ -1,0 +1,25 @@
+name: RC2 Windows preview
+on:
+  push:
+    branches: [dev/0.3.0-rc2-reliability]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.ref == 'refs/heads/dev/0.3.0-rc2-reliability'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: npm run check
+      - run: npm run dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KokkLauncher-0.3.0-rc.2-Windows
+          path: dist/KokkLauncher-Setup.exe
+          if-no-files-found: error
