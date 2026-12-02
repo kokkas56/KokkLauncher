@@ -1,6 +1,6 @@
 {
   "name": "kokklauncher",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "productName": "KokkLauncher",
   "description": "Kokk × FENIX private CS2 training launcher",
   "author": "Kokk",
@@ -8,7 +8,7 @@
   "main": "main.cjs",
   "scripts": {
     "start": "electron .",
-    "check": "node --check main.cjs && node --check preload.cjs && node --check renderer.cjs && node --check pack.cjs && node --check practice.cjs && node --check scripts/fetch-map-images.cjs && node --check map-catalog.cjs && node --check ai-profile.cjs && node --check telemetry.cjs && node --check private-session.cjs && node --test tests/*.test.cjs",
+    "check": "node --check main.cjs && node --check preload.cjs && node --check renderer.cjs && node --check pack.cjs && node --check practice.cjs && node --check scripts/fetch-map-images.cjs && node --check map-catalog.cjs && node --check ai-profile.cjs && node --check telemetry.cjs && node --check private-session.cjs && node --check training-presets.cjs && node --test tests/*.test.cjs",
     "dist": "npm run maps && electron-builder --win nsis --x64 --publish never",
     "maps": "node scripts/fetch-map-images.cjs"
   },
@@ -40,7 +40,8 @@
       "map-catalog.cjs",
       "ai-profile.cjs",
       "telemetry.cjs",
-      "private-session.cjs"
+      "private-session.cjs",
+      "training-presets.cjs"
     ],
     "win": {
       "target": [

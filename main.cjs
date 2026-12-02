@@ -12,6 +12,7 @@ const mapCatalog=require('./map-catalog.cjs');
 const aiProfile=require('./ai-profile.cjs');
 const telemetry=require('./telemetry.cjs');
 const sessions=require('./private-session.cjs');
+const training=require('./training-presets.cjs');
 let practiceWatch=null,lanSession=null;
 const LAN_PORT=27015;
 function lanAddresses(){return [...new Set(Object.values(os.networkInterfaces()).flat().filter(x=>x&&!x.internal&&x.family==='IPv4').map(x=>x.address).filter(x=>/^10\.|^192\.168\.|^172\.(1[6-9]|2[0-9]|3[01])\./.test(x)))].sort();}
@@ -62,7 +63,7 @@ async function autoGame(){
  return '';
 }
 function current(){return store.games[game]||null}
-async function status(){const mapInventory=await mapCatalog.installedMaps(game);const mapInfo=Object.fromEntries([...new Set([...mapCatalog.catalog.keys(),...mapInventory.ids])].map(id=>[id,mapCatalog.mapInfo(id)]));return {mapInventory,mapInfo,game,installed:current()?.tag||'',latest:latest?.tag||'',notes:latest?.notes||'',packCheckError,lanAddresses:lanAddresses(),lanReady:Boolean(lanSession?.confirmed&&lanSession.game===game&&Date.now()<lanSession.expires),sessionMode:lanSession?.game===game?lanSession.mode:'solo',aiProfile:storedProfile(),profileEnabled:store.profileEnabled===true,appVersion:app.getVersion()}}
+async function status(){const mapInventory=await mapCatalog.installedMaps(game);const mapInfo=Object.fromEntries([...new Set([...mapCatalog.catalog.keys(),...mapInventory.ids])].map(id=>[id,mapCatalog.mapInfo(id)]));return {mapInventory,mapInfo,game,installed:current()?.tag||'',latest:latest?.tag||'',notes:latest?.notes||'',packCheckError,lanAddresses:lanAddresses(),lanReady:Boolean(lanSession?.confirmed&&lanSession.game===game&&Date.now()<lanSession.expires),sessionMode:lanSession?.game===game?lanSession.mode:'solo',aiProfile:storedProfile(),profileEnabled:store.profileEnabled===true,trainingPresets:training.presets,trainingDefaults:training.defaults,appVersion:app.getVersion()}}
 async function assertClosed(){const r=await exec('tasklist.exe',['/FI','IMAGENAME eq cs2.exe','/FO','CSV','/NH'],{windowsHide:true});if(/"cs2\.exe"/i.test(r.stdout))throw Error('Закрой CS2 перед установкой или откатом.')}
 async function exclusive(fn){if(busy)throw Error('Другая операция уже выполняется');busy=true;try{return await fn()}finally{busy=false}}
 function bind(channel,fn){ipcMain.handle(channel,(e,...args)=>{if(!win||e.sender!==win.webContents||e.senderFrame!==win.webContents.mainFrame)throw Error('Недопустимый источник');return fn(...args)})}
@@ -139,7 +140,7 @@ async function rollback(){
 }
 function storedProfile(){try{return aiProfile.validate(store.aiProfile)}catch{return {...aiProfile.presets.active}}}
 async function saveProfile(profile,use){if(typeof use!=='boolean')throw Error('Некорректный режим профиля');const p=aiProfile.validate(profile);const old=store.aiProfile,oldUse=store.profileEnabled;store.aiProfile=p;store.profileEnabled=use;try{await save()}catch(e){store.aiProfile=old;store.profileEnabled=oldUse;throw e}return {message:'Профиль сохранён. Применяется при следующем запуске тренировки.'};}
-async function play(map='de_dust2',requested='solo'){
+async function play(map='de_dust2',requested='solo',settings=null){
  const sessionMode=sessions.mode(requested),shared=sessionMode!=='solo';
  if(!game||!current())throw Error('Сначала установи сборку через лаунчер.');
  if(await pack.metamodStatus(game)!=='ok')throw Error('MetaMod не подключён в gameinfo.gi. Steam мог сбросить файл. Восстанови сборку в лаунчере перед тренировкой.');
@@ -154,10 +155,12 @@ async function play(map='de_dust2',requested='solo'){
   const a=await dialog.showMessageBox(win,{type:'warning',buttons:['Создать приватную сессию','Отмена'],defaultId:1,cancelId:1,message:online?'Экспериментальный интернет-режим':'Приватная LAN-тренировка',detail:online?'Только доверенные друзья. Сервер без VAC, с паролем, sv_cheats 1. Нужен KokkBridge 2.0.0-rc1. Внешний IPv4 и доступный UDP-порт 27015 необходимы; при CGNAT прямое подключение может не работать. Публичное размещение и автоматическое открытие портов не выполняются.':'Только доверенная локальная сеть. Сервер без VAC, с паролем. Доступность проверяется с другом.'});
   if(a.response!==0)return {message:'Отменено'};
  }
+ await assertClosed();
+ const cfg=settings?await training.prepare(game,settings):'fenix_kokk';
  await setSessionMarker(game,sessionMode,password);
  if(shared)lanSession={game,password,mode:sessionMode,confirmed:false,expires:Date.now()+12*60*60*1000};
  const watch=new AbortController();practiceWatch=watch;const since=Date.now();
- const child=spawn(path.join(steam,'steam.exe'),['-applaunch','730','-insecure','-maxplayers_override','32','+sv_lan',sessionMode==='internet'?'0':'1',...(shared?['-port',String(LAN_PORT),'+sv_password',password]:[]),'+game_type',mode[0],'+game_mode',mode[1],'+map',map,'+sv_cheats','1','+exec_async','fenix_kokk'],{detached:true,stdio:'ignore'});
+ const child=spawn(path.join(steam,'steam.exe'),['-applaunch','730','-insecure','-maxplayers_override','32','+sv_lan',sessionMode==='internet'?'0':'1',...(shared?['-port',String(LAN_PORT),'+sv_password',password]:[]),'+game_type',mode[0],'+game_mode',mode[1],'+map',map,'+sv_cheats','1','+exec_async',cfg],{detached:true,stdio:'ignore'});
  try{await new Promise((resolve,reject)=>{child.once('spawn',resolve);child.once('error',reject)});}catch(e){lanSession=null;await setSessionMarker(game,'solo',null).catch(()=>{});throw e;}child.unref();
  const isRunning=async()=>{const r=await exec('tasklist.exe',['/FI','IMAGENAME eq cs2.exe','/FO','CSV','/NH'],{windowsHide:true});return /"cs2\.exe"/i.test(r.stdout);};
  practice.activate({game,map,since,progress,signal:watch.signal,isRunning,sessionMode,profile:store.profileEnabled===true?storedProfile():null,onConfirmed:()=>{if(shared&&lanSession?.game===game&&!watch.signal.aborted){lanSession.confirmed=true;if(win&&!win.isDestroyed())win.webContents.send('pack-status');}}}).catch(e=>progress('ИИ: не подтверждён. '+e.message));
@@ -231,7 +234,8 @@ app.whenReady().then(async()=>{
  bind('audit',()=>exclusive(auditInstall));
  bind('repair',()=>exclusive(repairInstall));
  bind('diagnose',()=>exclusive(diagnose));
- bind('play',(map,privateLan)=>exclusive(()=>play(map,privateLan)));
+ bind('play',(map,privateLan,settings)=>exclusive(()=>play(map,privateLan,settings)));
+ bind('training-reverse',p=>training.reverse(p));
  bind('save-profile',(profile,use)=>exclusive(()=>saveProfile(profile,use)));
  bind('copy-lan-invite',address=>exclusive(()=>copyLanInvite(address)));
  bind('developer-inspect',version=>exclusive(()=>developerInspect(version)));

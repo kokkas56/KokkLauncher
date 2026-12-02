@@ -1,4 +1,4 @@
-# KokkLauncher 0.3.0
+# KokkLauncher 0.3.1
 
 Windows x64, private CS2 training. This update is distributed through the existing launcher update channel; Windows integration and CS2 multiplayer still require runtime testing. No matchmaking use.
 
@@ -33,3 +33,7 @@ Requires KokkBridge 2.0.0-rc1, explicit host confirmation, random password, an e
 
 Original 25 images: GhostCap Gaming cs2-map-images pinned commit 2b24f0bef2977698a168a1b52c8e2f50fcbf32e3.
 Five missing previews: MurkyYT/cs2-map-icons pinned commit f187cf861fe87e08e4292349904ddebac905fa9a. Valve/game artwork belongs to its respective owners. Downloaded and integrity-checked at build time, not requested at runtime. Confirm distribution rights before publication.
+
+## Training presets (0.3.1)
+
+Six built-in presets, up to 30 local custom presets, separate CT/T bot counts, Expert 5 set before re-adding bots, respawn per side, selected FENIX economy/vampire/grenade/hostage settings, round timing, friendly fire and takeover. Players choose their own teams. Native respawn flags affect the entire side, not just bots. Both-side respawn ignores win conditions, so no round-end medals. The launcher creates a separate startup config from a supported FENIX tail; does not edit the managed FENIX config. F6 remains available, and launch avoids opening its menu automatically. Uncheck the template to use the original startup path. Actual bot capacity, startup timing, difficulty and respawn behavior need testing in CS2.
