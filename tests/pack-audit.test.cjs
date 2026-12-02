@@ -10,10 +10,11 @@ test('audit detects changed and missing files without modifying them',async()=>{
  const root=await fs.mkdtemp(path.join(os.tmpdir(),'kokk-audit-'));
  try{
   await fs.mkdir(path.join(root,'cfg'));
+  await fs.writeFile(path.join(root,'gameinfo.gi'),'SearchPaths {\n Game csgo/addons/metamod\n}\n');
   await fs.writeFile(path.join(root,'cfg','fenix_good.cfg'),'original');
   await fs.writeFile(path.join(root,'cfg','fenix_changed.cfg'),'custom');
   const r=await audit(root,['good','changed','missing'].map(n=>({rel:'cfg/fenix_'+n+'.cfg',sha:sha('original')})));
-  assert.equal(r.ok,1);assert.equal(r.total,3);
+  assert.equal(r.ok,2);assert.equal(r.total,4);
   assert.deepEqual(r.issues.map(x=>x.kind),['changed','missing']);
   assert.equal(await fs.readFile(path.join(root,'cfg','fenix_changed.cfg'),'utf8'),'custom');
  }finally{await fs.rm(root,{recursive:true,force:true});}
@@ -45,4 +46,41 @@ test('update removes only unchanged obsolete files and rollback restores them',a
   assert.equal(await fs.readFile(path.join(game,'cfg/fenix_obsolete.cfg'),'utf8'),'old');
   await assert.rejects(fs.stat(path.join(game,fresh.rel)),{code:'ENOENT'});
  }finally{await fs.rm(root,{recursive:true,force:true});}
+});
+
+test('audit detects Steam reset, repair reconnects MetaMod, unrelated gameinfo is preserved',async t=>{
+ const {install,metamodStatus}=require('../pack.cjs');
+ const root=await fs.mkdtemp(path.join(os.tmpdir(),'kokk-steam-reset-'));
+ t.after(()=>fs.rm(root,{recursive:true,force:true}));
+ const game=path.join(root,'game'),stage=path.join(root,'stage'),backup=path.join(root,'backup');
+ await fs.mkdir(path.join(game,'cfg'),{recursive:true});
+ await fs.mkdir(path.join(stage,'cfg'),{recursive:true});
+ const original='SearchPaths {\r\n Game csgo\r\n}\r\n';
+ await fs.writeFile(path.join(game,'gameinfo.gi'),original);
+ const r={rel:'cfg/fenix_kokk.cfg',sha:sha('data')};
+ await fs.writeFile(path.join(game,r.rel),'data');await fs.writeFile(path.join(stage,r.rel),'data');
+ assert.equal(await metamodStatus(game),'inactive');
+ assert.deepEqual((await audit(game,[r])).issues,[{rel:'gameinfo.gi (MetaMod)',kind:'inactive'}]);
+ await install(game,stage,[r],backup,{tag:'test'},()=>{});
+ assert.equal(await metamodStatus(game),'ok');
+ assert.equal((await audit(game,[r])).issues.length,0);
+ assert.match(await fs.readFile(path.join(game,'gameinfo.gi'),'utf8'),/Game csgo\r\n/);
+ await fs.writeFile(path.join(game,'gameinfo.gi'),'SearchPaths {\n // Game csgo/addons/metamod\n}\n');
+ assert.equal(await metamodStatus(game),'inactive');
+});
+test('corrupt backup is rejected before changing any game files',async t=>{
+ const {install,restore}=require('../pack.cjs');
+ const root=await fs.mkdtemp(path.join(os.tmpdir(),'kokk-corrupt-'));
+ t.after(()=>fs.rm(root,{recursive:true,force:true}));
+ const game=path.join(root,'game'),stage=path.join(root,'stage'),backup=path.join(root,'backup');
+ await fs.mkdir(path.join(game,'cfg'),{recursive:true});await fs.mkdir(path.join(stage,'cfg'),{recursive:true});
+ await fs.writeFile(path.join(game,'gameinfo.gi'),'SearchPaths {\n Game csgo/addons/metamod\n}\n');
+ const records=['a','b'].map(n=>({rel:'cfg/fenix_'+n+'.cfg',sha:sha('new-'+n)}));
+ for(const [i,r] of records.entries()){await fs.writeFile(path.join(game,r.rel),'old-'+i);await fs.writeFile(path.join(stage,r.rel),'new-'+['a','b'][i]);}
+ const state=await install(game,stage,records,backup,{tag:'test'},()=>{});
+ assert.equal(state.files[0].beforeSha,sha('old-0'));
+ await fs.writeFile(path.join(backup,records[0].rel),'corrupt');
+ await assert.rejects(restore(game,backup,state),/Повреждена резервная копия/);
+ assert.equal(await fs.readFile(path.join(game,records[0].rel),'utf8'),'new-a');
+ assert.equal(await fs.readFile(path.join(game,records[1].rel),'utf8'),'new-b');
 });
