@@ -1,6 +1,6 @@
 {
   "name": "kokklauncher",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "productName": "KokkLauncher",
   "description": "Kokk × FENIX private CS2 training launcher",
   "author": "Kokk",
@@ -8,8 +8,9 @@
   "main": "main.cjs",
   "scripts": {
     "start": "electron .",
-    "check": "node --check main.cjs && node --check preload.cjs && node --check renderer.cjs && node --check pack.cjs && node --test tests/*.test.cjs",
-    "dist": "electron-builder --win nsis --x64 --publish never"
+    "check": "node --check main.cjs && node --check preload.cjs && node --check renderer.cjs && node --check pack.cjs && node --check practice.cjs && node --check scripts/fetch-map-images.cjs && node --test tests/*.test.cjs",
+    "dist": "npm run maps && electron-builder --win nsis --x64 --publish never",
+    "maps": "node scripts/fetch-map-images.cjs"
   },
   "dependencies": {
     "adm-zip": "0.5.16",
@@ -31,7 +32,9 @@
       "renderer.cjs",
       "style.css",
       "package.json",
-      "skull.svg"
+      "skull.svg",
+      "practice.cjs",
+      "maps/*.png"
     ],
     "win": {
       "target": [

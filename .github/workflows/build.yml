@@ -27,6 +27,9 @@ jobs:
       - name: Build preview installer
         if: github.ref != 'refs/heads/release' && !inputs.publish
         run: npm run dist
+      - name: Fetch map screenshots for published build
+        if: github.ref == 'refs/heads/release' || inputs.publish
+        run: npm run maps
       - name: Build and publish release
         if: github.ref == 'refs/heads/release' || inputs.publish
         run: npx electron-builder --win nsis --x64 --publish always

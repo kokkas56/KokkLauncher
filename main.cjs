@@ -7,6 +7,8 @@ const crypto=require('node:crypto');
 const {execFile,spawn}=require('node:child_process');
 const {promisify}=require('node:util');
 const pack=require('./pack.cjs');
+const practice=require('./practice.cjs');
+let practiceWatch=null;
 const exec=promisify(execFile);
 let win,game='',steam='',latest=null,store={},busy=false;
 const progress=m=>{if(win&&!win.isDestroyed())win.webContents.send('progress',m)};
@@ -74,9 +76,13 @@ async function play(map='de_dust2'){
  if(!game||!current())throw Error('Сначала установи сборку через лаунчер.');
  if(!steam)throw Error('Steam не найден.');
  await assertClosed();
- const child=spawn(path.join(steam,'steam.exe'),['-applaunch','730','-insecure','-maxplayers_override','32','-console','+sv_lan','1','+game_type','0','+game_mode','1','+map',map,'+sv_cheats','1','+exec_async','fenix_kokk','+css_kokk_all'],{detached:true,stdio:'ignore'});
+ if(practiceWatch)practiceWatch.abort();
+ const watch=new AbortController();practiceWatch=watch;const since=Date.now();
+ const child=spawn(path.join(steam,'steam.exe'),['-applaunch','730','-insecure','-maxplayers_override','32','-console','+sv_lan','1','+game_type','0','+game_mode','1','+map',map,'+sv_cheats','1','+exec_async','fenix_kokk'],{detached:true,stdio:'ignore'});
  await new Promise((resolve,reject)=>{child.once('spawn',resolve);child.once('error',reject)});child.unref();
- return {message:'Запрошен запуск локальной тренировки '+map+' (-insecure). Если после загрузки F6 или Kokk не активировались, введи sv_lan 1; sv_cheats 1; exec_async fenix_kokk, затем css_kokk_all.'};
+ const isRunning=async()=>{const r=await exec('tasklist.exe',['/FI','IMAGENAME eq cs2.exe','/FO','CSV','/NH'],{windowsHide:true});return /"cs2\.exe"/i.test(r.stdout);};
+ practice.activate({game,map,since,progress,signal:watch.signal,isRunning}).catch(e=>progress('ИИ: не подтверждён. '+e.message));
+ return {message:'Локальная карта '+map+' — ожидаем готовности FENIX и Kokk.'};
 }
 const PACK_REPO='kokkas56/KokkFenix-pack';
 function tagFor(version){if(typeof version!=='string'||version.length>40||!/^\d+\.\d+\.\d+$/.test(version))throw Error('Укажи версию в формате 1.9.2');return 'pack-'+version;}
@@ -143,4 +149,5 @@ app.whenReady().then(async()=>{
  await win.loadFile('index.html');
  if(app.isPackaged)autoUpdater.checkForUpdates().catch(e=>progress('Обновление лаунчера: '+e.message));
 }).catch(e=>{dialog.showErrorBox('KokkLauncher',e.message);app.quit()});
+app.on('before-quit',()=>practiceWatch?.abort());
 app.on('window-all-closed',()=>app.quit());
