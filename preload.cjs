@@ -11,6 +11,8 @@ contextBridge.exposeInMainWorld('kokk',Object.freeze({
  diagnose:()=>ipcRenderer.invoke('diagnose'),
  play:map=>ipcRenderer.invoke('play',map),
  appUpdate:()=>ipcRenderer.invoke('app-update'),
+ inspectRelease:version=>ipcRenderer.invoke('developer-inspect',version),
+ onPackStatus:fn=>{ipcRenderer.on('pack-status',()=>fn())},
  draft:(version,notes)=>ipcRenderer.invoke('developer-draft',version,notes),
  publish:(version,reviewed)=>ipcRenderer.invoke('developer-publish',version,reviewed),
  onProgress:fn=>{ipcRenderer.on('progress',(_,message)=>fn(String(message)))}
