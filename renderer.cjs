@@ -1,15 +1,28 @@
 const $=id=>document.getElementById(id);
 let busy=false,selectedMap='de_dust2',inventory={known:false,ids:[]},firstMapScan=true;
 function cards(){return [...document.querySelectorAll('[data-map]')];}
+function mapTeamLabel(info){if(!info?.teams)return 'Размер не проверен';const [lo,hi]=info.teams;return lo===hi?'Рек. '+lo+' × '+lo:'Рек. '+lo+'×'+lo+'–'+hi+'×'+hi;}
+function decorateMap(b,info){
+ if(!info)return;
+ b.querySelector('span').textContent=info.name;
+ b.dataset.night=info.night?'yes':'no';
+ let meta=b.querySelector('.map-meta');if(!meta){meta=document.createElement('small');meta.className='map-meta';b.append(meta);}
+ meta.textContent=mapTeamLabel(info);
+ if(!b.querySelector('img')&&info.preview){const source=cards().find(c=>c.dataset.map===info.preview)?.querySelector('img');if(source){const img=source.cloneNode();img.classList.add('map-preview-reference');b.prepend(img);}}
+ let tag=b.querySelector('.map-preview-label');if(!tag){tag=document.createElement('small');tag.className='map-preview-label';b.append(tag);}
+ tag.textContent=b.querySelector('.map-preview-reference')?'Дневное превью':b.querySelector('img')?'':'Нет превью';tag.hidden=!tag.textContent;
+}
 function updateMap(){
  const selected=cards().find(b=>b.dataset.map===selectedMap);
  $('selectedName').textContent=selected?.querySelector('span')?.textContent||selectedMap;
  $('mapHint').textContent=selected?.dataset.available==='no'?'Карта не найдена в локальных файлах CS2. Установи её или выбери другую.':selectedMap.startsWith('ar_')?'Гонка вооружений: совместимость всех функций Kokk/FENIX ещё проверяется.':inventory.known?'':'Наличие карт проверяется игрой.';
  const q=$('mapSearch').value.trim().toLowerCase(),kind=$('mapFilter').value;
+ const team=$('mapTeamFilter').value,time=$('mapTimeFilter').value;
  let count=0;
  for(const b of cards()){
   b.setAttribute('aria-pressed',String(b.dataset.map===selectedMap));
-  const match=(!q||(b.dataset.map+' '+b.textContent).toLowerCase().includes(q))&&(kind==='all'||b.dataset.map.startsWith(kind+'_'))&&(!$('installedOnly').checked||b.dataset.available==='yes');
+  const info=lastStatus.mapInfo?.[b.dataset.map];const teams=info?.teams;const teamMatch=team==='all'||(team==='unknown'?!teams:Boolean(teams&&Number(team)>=teams[0]&&Number(team)<=teams[1]));const timeMatch=time==='all'||(time==='night'?info?.night:!info?.night);
+  const match=teamMatch&&timeMatch&&(!q||(b.dataset.map+' '+b.textContent).toLowerCase().includes(q))&&(kind==='all'||b.dataset.map.startsWith(kind+'_'))&&(!$('installedOnly').checked||b.dataset.available==='yes');
   b.hidden=!match;if(match)count++;
  }
  $('mapCount').textContent='Показано: '+count+' из '+cards().length+(inventory.known?' · установлено: '+inventory.ids.length:'');
@@ -19,14 +32,14 @@ let lastStatus={};
 function renderMaps(s){
  lastStatus=s;inventory=s.mapInventory||{known:false,ids:[]};
  for(const id of inventory.ids){if(cards().some(b=>b.dataset.map===id))continue;const b=document.createElement('button');b.type='button';b.className='map-card';b.dataset.map=id;const span=document.createElement('span');span.textContent=id.slice(3).replaceAll('_',' ');b.append(span);$('mapCards').append(b);}
- for(const b of cards())b.dataset.available=inventory.ids.includes(b.dataset.map)?'yes':inventory.known?'no':'unknown';
+ for(const b of cards()){b.dataset.available=inventory.ids.includes(b.dataset.map)?'yes':inventory.known?'no':'unknown';decorateMap(b,s.mapInfo?.[b.dataset.map]);}
  $('installedOnly').disabled=!inventory.known;
  if(firstMapScan){$('installedOnly').checked=inventory.known;firstMapScan=false;}
  if(inventory.known&&!inventory.ids.includes(selectedMap)&&inventory.ids.length)selectedMap=inventory.ids[0];
  updateMap();
 }
 $('mapCards').addEventListener('click',e=>{const b=e.target.closest('[data-map]');if(!b||busy)return;selectedMap=b.dataset.map;updateMap();});
-for(const id of ['mapSearch','mapFilter','installedOnly'])$(id).addEventListener('input',updateMap);
+for(const id of ['mapSearch','mapFilter','mapTeamFilter','mapTimeFilter','installedOnly'])$(id).addEventListener('input',updateMap);
 const tabs={home:'Тренировка',settings:'Сборка и настройки',developer:'Разработчик'};
 for(const b of document.querySelectorAll('[data-tab]'))b.addEventListener('click',()=>{for(const [id,name] of Object.entries(tabs)){$(id).hidden=id!==b.dataset.tab;}for(const nav of document.querySelectorAll('[data-tab]'))nav.classList.toggle('active',nav===b);$('heading').textContent=tabs[b.dataset.tab];$('subtitle').hidden=b.dataset.tab!=='home';});
 function render(s){$('gameStatus').textContent=s.game?'Найдено ✓':'Не найдено';$('folder').textContent=s.game||'CS2 не найдена';$('version').textContent=s.installed||'Не установлена';$('release').textContent=s.latest?'Доступно: '+s.latest+'\n'+(s.notes||''):'Нет опубликованной сборки';$('appVersion').textContent='Лаунчер '+(s.appVersion||'');$('install').disabled=busy||!s.game||!s.latest;$('play').disabled=busy||!s.game||!s.installed;$('importPack').disabled=busy||!s.game;$('rollback').disabled=busy||!s.installed;$('publish').disabled=busy||!$('reviewed').checked;renderMaps(s);}
