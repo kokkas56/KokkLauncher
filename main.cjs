@@ -73,9 +73,9 @@ async function play(){
  if(!game||!current())throw Error('Сначала установи сборку через лаунчер.');
  if(!steam)throw Error('Steam не найден.');
  await assertClosed();
- const child=spawn(path.join(steam,'steam.exe'),['-applaunch','730','-insecure','-maxplayers_override','32','-console'],{detached:true,stdio:'ignore'});
+ const child=spawn(path.join(steam,'steam.exe'),['-applaunch','730','-insecure','-maxplayers_override','32','-console','+sv_lan','1','+game_type','0','+game_mode','1','+map','de_dust2','+sv_cheats','1','+exec_async','fenix_kokk','+css_kokk_all'],{detached:true,stdio:'ignore'});
  await new Promise((resolve,reject)=>{child.once('spawn',resolve);child.once('error',reject)});child.unref();
- return {message:'CS2 запускается в режиме -insecure. На локальной карте: sv_lan 1; sv_cheats 1; exec_async fenix_kokk, затем css_kokk_all.'};
+ return {message:'Запрошен запуск локальной тренировки Dust II (-insecure). Если после загрузки F6 или Kokk не активировались, введи sv_lan 1; sv_cheats 1; exec_async fenix_kokk, затем css_kokk_all.'};
 }
 app.whenReady().then(async()=>{
  if(process.platform!=='win32'){dialog.showErrorBox('KokkLauncher','Требуется Windows x64.');app.quit();return}
