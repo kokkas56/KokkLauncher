@@ -1,6 +1,6 @@
 {
   "name": "kokklauncher",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "productName": "KokkLauncher",
   "description": "Kokk × FENIX private CS2 training launcher",
   "author": "Kokk",
@@ -30,7 +30,8 @@
       "index.html",
       "renderer.cjs",
       "style.css",
-      "package.json"
+      "package.json",
+      "skull.svg"
     ],
     "win": {
       "target": [
