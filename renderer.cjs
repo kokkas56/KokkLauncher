@@ -10,7 +10,7 @@ function decorateMap(b,info){
  meta.textContent=mapTeamLabel(info);
  if(!b.querySelector('img')&&info.preview){const source=cards().find(c=>c.dataset.map===info.preview)?.querySelector('img');if(source){const img=source.cloneNode();img.classList.add('map-preview-reference');b.prepend(img);}}
  let tag=b.querySelector('.map-preview-label');if(!tag){tag=document.createElement('small');tag.className='map-preview-label';b.append(tag);}
- tag.textContent=b.querySelector('.map-preview-reference')?'Дневное превью':b.querySelector('img')?'':'Нет превью';tag.hidden=!tag.textContent;
+ tag.textContent=b.querySelector('.map-preview-reference')?'Превью варианта':b.querySelector('img')?'':'Нет превью';tag.hidden=!tag.textContent;
 }
 function updateMap(){
  const selected=cards().find(b=>b.dataset.map===selectedMap);
@@ -22,7 +22,7 @@ function updateMap(){
  for(const b of cards()){
   b.setAttribute('aria-pressed',String(b.dataset.map===selectedMap));
   const info=lastStatus.mapInfo?.[b.dataset.map];const teams=info?.teams;const teamMatch=team==='all'||(team==='unknown'?!teams:Boolean(teams&&Number(team)>=teams[0]&&Number(team)<=teams[1]));const timeMatch=time==='all'||(time==='night'?info?.night:!info?.night);
-  const match=teamMatch&&timeMatch&&(!q||(b.dataset.map+' '+b.textContent).toLowerCase().includes(q))&&(kind==='all'||b.dataset.map.startsWith(kind+'_'))&&(!$('installedOnly').checked||b.dataset.available==='yes');
+  const match=teamMatch&&timeMatch&&(!q||(b.dataset.map+' '+b.textContent).toLowerCase().includes(q))&&(kind==='all'||(info?.mode||b.dataset.map.split('_')[0])===kind)&&(!$('installedOnly').checked||b.dataset.available==='yes');
   b.hidden=!match;if(match)count++;
  }
  $('mapCount').textContent='Показано: '+count+' из '+cards().length+(inventory.known?' · установлено: '+inventory.ids.length:'');
