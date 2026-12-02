@@ -1,6 +1,7 @@
 const {contextBridge, ipcRenderer}=require('electron');
 contextBridge.exposeInMainWorld('kokk',Object.freeze({
  status:()=>ipcRenderer.invoke('status'),
+ telemetry:()=>ipcRenderer.invoke('telemetry'),
  choose:()=>ipcRenderer.invoke('choose'),
  check:()=>ipcRenderer.invoke('check'),
  install:()=>ipcRenderer.invoke('install'),
