@@ -1,4 +1,4 @@
-# KokkLauncher 0.3.1
+# KokkLauncher 0.3.2
 
 Windows x64, private CS2 training. This update is distributed through the existing launcher update channel; Windows integration and CS2 multiplayer still require runtime testing. No matchmaking use.
 
@@ -43,3 +43,7 @@ Six built-in presets, up to 30 local custom presets, separate CT/T bot counts, E
 Map scan includes the game's maps directory, maps/workshop and Steam library workshop/content/730, ignoring ambiguous unknown versions. Missing maps open their verified author Workshop page if known, otherwise a name search; Steam handles subscription and download. No silent downloads or copying of Workshop content. Installed Workshop maps use host_workshop_map with a numeric item ID; experimental listen-server support. The launcher's 32 slots and 28-bot cap are distinct from map spawns. Capacity estimates appear from KokkBridge 2.0.7 local reports, not from guessed 5v5 values; older plugin reports none. The count is an estimate, mode may limit spawning, and workshop updates can change it. Local map reports expire after 30 days or game VPK replacement.
 
 Expected human counts are advisory and only validate the 32-slot planning total. Up to 28 bots. FENIX weapon restrictions include ordinary loadout, no pistol variants, bot purchase embargo (zombie) and full embargo. Side swap swaps the asymmetric weapon modes. These change only startup settings, not in-game controls.
+
+## Roster confirmation (0.3.2)
+
+After initial AI activation, send a bounded, correlated roster-v1 request to Smart Bots 2.0.10. It waits for a human team selection, rebuilds the bot roster at the requested difficulty, verifies the actual CT/T counts after restart and acknowledges. It does not permanently enforce the template, so F6 remains usable. On an older plugin or mismatch the launcher reports unconfirmed, not success. Engine limits, real joins and timing require CS2 runtime testing.
