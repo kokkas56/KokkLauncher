@@ -10,7 +10,7 @@ contextBridge.exposeInMainWorld('kokk',Object.freeze({
  audit:()=>ipcRenderer.invoke('audit'),
  repair:()=>ipcRenderer.invoke('repair'),
  diagnose:()=>ipcRenderer.invoke('diagnose'),
- play:(map,privateLan,settings)=>ipcRenderer.invoke('play',map,privateLan,settings),
+ play:(map,privateLan,settings,wheels)=>ipcRenderer.invoke('play',map,privateLan,settings,wheels),
  trainingReverse:p=>ipcRenderer.invoke('training-reverse',p),
  openWorkshop:id=>ipcRenderer.invoke('open-workshop',id),
  saveProfile:(profile,use)=>ipcRenderer.invoke('save-profile',profile,use),

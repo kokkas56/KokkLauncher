@@ -49,3 +49,7 @@ Expected human counts are advisory and only validate the 32-slot planning total.
 After initial AI activation, send a bounded, correlated roster-v1 request to Smart Bots 2.0.10. It waits for a human team selection, rebuilds the bot roster at the requested difficulty, verifies the actual CT/T counts after restart and acknowledges. It does not permanently enforce the template, so F6 remains usable. On an older plugin or mismatch the launcher reports unconfirmed, not success. Engine limits, real joins and timing require CS2 runtime testing.
 
 Training controls are compact: preset selection and live bot/slot summary stay visible, with advanced settings collapsed by default. Existing saved presets and launch settings are unchanged.
+
+## Automatic context wheels (0.3.3)
+
+KOKK native wheels run automatically on launch if the installed CFG exists. Select unchanged or standard layout explicitly if desired. Standard restore is not a personal backup. Settings persist in CS2. Requires Smart Bots 2.0.14 for anchor capture. No client mod required for guests; they can optionally apply the CFG. Actual delivery of key-down commands, radial tab switch, and in-game pickup remain untested.
