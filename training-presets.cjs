@@ -2,31 +2,33 @@
 const fs=require('node:fs/promises');
 const path=require('node:path');
 const crypto=require('node:crypto');
-const defaults=Object.freeze({ct:4,t:5,difficulty:5,respawn:'none',economy:'default',vamp:'030',grenades:'1',kit:'0',hostages:'1',minutes:3,rounds:30,ff:true,takeover:true});
+const defaults=Object.freeze({ct:4,t:5,expectedCt:1,expectedT:0,weapons:'all',difficulty:5,respawn:'none',economy:'default',vamp:'030',grenades:'1',kit:'0',hostages:'1',minutes:3,rounds:30,ff:true,takeover:true});
 const preset=(ct,t,respawn='none',more={})=>Object.freeze({...defaults,ct,t,respawn,...more});
 const presets=Object.freeze({
  classic: {name:'Классика (1 CT + 4 бота против 5)',settings:preset(4,5)},
- army:{name:'Отряд против армии (игроки CT)',settings:preset(2,12)},
- assault:{name:'Бесконечный штурм (игроки CT)',settings:preset(2,14,'t',{minutes:10})},
- uneven:{name:'Один сильный CT против 2–3 игроков T',settings:preset(3,8)},
- defense:{name:'Оборона до последнего (игроки CT)',settings:preset(0,16,'t',{minutes:5})},
- chaos:{name:'Мясорубка (обе стороны)',settings:preset(8,8,'both',{minutes:10})}
+ army:{name:'Отряд против армии (игроки CT)',settings:preset(2,12,'none',{expectedCt:3})},
+ assault:{name:'Бесконечный штурм (игроки CT)',settings:preset(2,14,'t',{minutes:10,expectedCt:3})},
+ uneven:{name:'Один сильный CT против 2–3 игроков T',settings:preset(3,8,'none',{expectedCt:1,expectedT:3})},
+ defense:{name:'Оборона до последнего (игроки CT)',settings:preset(0,16,'t',{minutes:5,expectedCt:3})},
+ chaos:{name:'Мясорубка (обе стороны)',settings:preset(8,8,'both',{minutes:10,expectedCt:2,expectedT:2})}
 });
 function integer(v,min,max){return Number.isInteger(v)&&v>=min&&v<=max;}
 function validate(p){
  if(!p||typeof p!=='object'||Array.isArray(p))throw Error('Некорректный шаблон');
- const allowed={respawn:['none','t','ct','both'],economy:['default','1_ct','1_t','2_ct','2_t','3_ct','3_t','4_ct','4_t'],vamp:['off','010','015','020','030','050'],grenades:['1','2','3','4','5'],kit:['0','1','2','3','4','5','6','7','8','9'],hostages:['1','4_safe','4_dmg']};
+ p={...defaults,...p};
+ const allowed={weapons:['all','bots_pist','no_pist_default','no_pist_all','bots_no_pist','humans_only','none'],respawn:['none','t','ct','both'],economy:['default','1_ct','1_t','2_ct','2_t','3_ct','3_t','4_ct','4_t'],vamp:['off','010','015','020','030','050'],grenades:['1','2','3','4','5'],kit:['0','1','2','3','4','5','6','7','8','9'],hostages:['1','4_safe','4_dmg']};
  const out={};
  for(const [k,a] of Object.entries(allowed)){if(!a.includes(p[k]))throw Error('Недопустимый параметр '+k);out[k]=p[k];}
- for(const [k,min,max] of [['ct',0,24],['t',0,24],['difficulty',0,5],['minutes',1,60],['rounds',1,99]]){if(!integer(p[k],min,max))throw Error('Недопустимое число: '+k);out[k]=p[k];}
+ for(const [k,min,max] of [['ct',0,24],['t',0,24],['expectedCt',0,16],['expectedT',0,16],['difficulty',0,5],['minutes',1,60],['rounds',1,99]]){if(!integer(p[k],min,max))throw Error('Недопустимое число: '+k);out[k]=p[k];}
  if(out.ct+out.t>28)throw Error('Максимум 28 ботов, четыре места оставлены людям.');
+ if(out.ct+out.t+out.expectedCt+out.expectedT>32)throw Error('Всего не более 32 участников. Уменьши состав команд.');
  for(const k of ['ff','takeover']){if(typeof p[k]!=='boolean')throw Error('Недопустимый параметр '+k);out[k]=p[k];}
  return out;
 }
-function reverse(p){p=validate(p);return {...p,ct:p.t,t:p.ct,respawn:p.respawn==='ct'?'t':p.respawn==='t'?'ct':p.respawn,economy:p.economy.replace(/_(ct|t)$/,(_,s)=>s==='ct'?'_t':'_ct')};}
+function reverse(p){p=validate(p);return {...p,ct:p.t,t:p.ct,expectedCt:p.expectedT,expectedT:p.expectedCt,weapons:p.weapons==='bots_pist'?'no_pist_default':p.weapons==='no_pist_default'?'bots_pist':p.weapons,respawn:p.respawn==='ct'?'t':p.respawn==='t'?'ct':p.respawn,economy:p.economy.replace(/_(ct|t)$/,(_,s)=>s==='ct'?'_t':'_ct')};}
 function commands(p){
  p=validate(p);
- const list=['fenix_apply','fenix_eco_preset_'+p.economy,'fenix_vamp_'+p.vamp,'fenix_nades_'+p.grenades,'fenix_kit_m'+p.kit,'fenix_hstg_'+p.hostages,'sv_auto_adjust_bot_difficulty 0','mp_autoteambalance 0','mp_limitteams 0','bot_quota_mode normal','bot_quota 0','bot_kick','bot_difficulty '+p.difficulty,'custom_bot_difficulty '+p.difficulty,'bot_eco_limit 0','bot_join_after_player 0'];
+ const list=['fenix_apply','fenix_eco_preset_'+p.economy,'fenix_pist_'+p.weapons,'fenix_vamp_'+p.vamp,'fenix_nades_'+p.grenades,'fenix_kit_m'+p.kit,'fenix_hstg_'+p.hostages,'sv_auto_adjust_bot_difficulty 0','mp_autoteambalance 0','mp_limitteams 0','bot_quota_mode normal','bot_quota 0','bot_kick','bot_difficulty '+p.difficulty,'custom_bot_difficulty '+p.difficulty,'bot_eco_limit 0','bot_join_after_player 0'];
  // Keep the original FENIX team-add commands (explicit side + no autobalance).
  for(let i=0;i<p.ct;i++)list.push('fenix_add_ct');
  for(let i=0;i<p.t;i++)list.push('fenix_add_t');

@@ -32,9 +32,10 @@ async function installedMaps(game,steam=''){
  for(const root of await workshopRoots(game,steam)){
   for(const item of (await directory(root)).filter(x=>x.isDirectory()&&/^\d{5,20}$/.test(x.name)).slice(0,2000)){
    const itemDir=path.join(root,item.name);
-   const all=(await directory(itemDir)).filter(x=>x.isFile()&&/\.vpk$/i.test(x.name));
+   const isPackage=x=>x.isFile()&&/\.vpk$/i.test(x.name)&&!/(?:_dir|_\d{3})\.vpk$/i.test(x.name);
+   const all=(await directory(itemDir)).filter(isPackage);
    const nested=path.join(itemDir,'maps');
-   for(const x of (await directory(nested)).filter(x=>x.isFile()&&/\.vpk$/i.test(x.name)))all.push({name:x.name,isFile:()=>true});
+   for(const x of (await directory(nested)).filter(isPackage))all.push({name:x.name,isFile:()=>true});
    // Do not guess an unknown item with a generic VPK name. Known author item IDs may have generic filenames.
    const known=itemToMap.get(item.name);
    if(!all.length)continue;
