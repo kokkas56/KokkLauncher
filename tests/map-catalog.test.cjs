@@ -17,3 +17,21 @@ test('detect installed maps without treating VPK fragments as maps',async t=>{
  await assert.rejects(m.validateMap(root,'de_nuke'),/не найдена/);
  await assert.rejects(m.validateMap(root,'de_test;quit'));
 });
+
+test('find subscribed workshop maps and use explicit item id, ignore unrelated VPK fragments',async t=>{
+ const root=await fs.mkdtemp(path.join(os.tmpdir(),'map-workshop-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));
+ const game=path.join(root,'steamapps','common','CS2','game','csgo');await fs.mkdir(path.join(game,'maps'),{recursive:true});await fs.writeFile(path.join(game,'maps','de_dust2.vpk'),'');
+ const item=path.join(root,'steamapps','workshop','content','730','3246527710');await fs.mkdir(item,{recursive:true});await fs.writeFile(path.join(item,'3246527710.vpk'),'');
+ const unknown=path.join(root,'steamapps','workshop','content','730','123456789');await fs.mkdir(unknown,{recursive:true});await fs.writeFile(path.join(unknown,'de_custom.vpk'),'');
+ const inv=await m.installedMaps(game);assert.equal(inv.workshop.de_grail,'3246527710');assert.equal(inv.workshop.de_custom,'123456789');
+ assert.equal((await m.validateMap(game,'de_grail')).workshopId,'3246527710');assert.equal((await m.validateMap(game,'de_dust2')).workshopId,null);
+ assert.equal(m.workshopURL('de_grail'),'https://steamcommunity.com/sharedfiles/filedetails/?id=3246527710');assert.match(m.workshopURL('de_dust2'),/appid=730/);assert.throws(()=>m.workshopURL('de_test;quit'));
+});
+test('measured map capacity is capped by launcher slots, stale data is rejected',async t=>{
+ const root=await fs.mkdtemp(path.join(os.tmpdir(),'map-cap-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));
+ const dir=path.join(root,'addons','counterstrikesharp','plugins','KokkBridge','kokk_map_capacity');
+ await fs.mkdir(dir,{recursive:true});await fs.mkdir(path.join(root,'maps'));await fs.writeFile(path.join(root,'maps','de_dust2.vpk'),'');
+ const at=new Date(Date.now()+1000).toISOString(),f=path.join(dir,'de_dust2.json');await fs.writeFile(f,JSON.stringify({map:'de_dust2',ct:15,t:20,at}));
+ assert.deepEqual(await m.mapCapacity(root,'de_dust2'),{ct:15,t:20,total:32,at});
+ await fs.writeFile(f,JSON.stringify({map:'de_dust2',ct:15,t:20,at:'2020-01-01T00:00:00Z'}));assert.equal(await m.mapCapacity(root,'de_dust2'),null);
+});
