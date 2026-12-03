@@ -37,3 +37,30 @@ select,input,textarea{width:100%;background:linear-gradient(130deg,#343437,#2828
 .map-capacity,.map-availability{display:block;font-size:10px;line-height:1.3;white-space:normal}.map-capacity{color:#ddd}.map-availability{color:#a1a1aa}.map-card[data-available=no] .map-availability{color:#e3ac7c}
 
 .map-card[data-available="no"]:before{content:"Workshop"}.map-meta{padding:0 9px 2px}.map-capacity{padding:0 9px 2px}.map-availability{padding:0 9px 7px}.map-card{min-height:104px}.map-card:after{background:linear-gradient(transparent 12%,#171719f2 95%)}
+
+/* Compact launcher training controls. Keep the main preset visible; advanced rules are native details. */
+.session-picker{margin:12px 0 8px}.session-picker label{margin:0 0 5px;font-size:12px}
+.session-picker select,.training-settings select,.training-settings input:not([type=checkbox]){font-size:13px;font-weight:500;padding:7px 10px;min-height:34px;border-radius:8px;line-height:1.2}
+.training-settings{margin:10px 0 8px;padding:11px 13px;border-radius:11px}
+.training-quick-title{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px}
+.training-quick-title small{font-size:10px;letter-spacing:.6px}
+.training-settings label{margin:0;font-size:11px;line-height:1.25}
+.training-settings .check{gap:6px;margin:0}
+.training-settings .check input{margin:0;min-height:0}
+.training-preset-label{margin:5px 0 3px!important}
+.training-summary{font-size:11px!important;line-height:1.4!important;margin:6px 0 7px!important;color:#d6c8c9}
+#trainingDetails{border-top:1px solid var(--line)}
+#trainingDetails>summary{cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;list-style:none;font-size:13px;font-weight:600;padding:9px 1px 2px;color:#e8e3e4}
+#trainingDetails>summary::-webkit-details-marker{display:none}
+#trainingDetails>summary:focus-visible{outline:2px solid #d87377;outline-offset:3px;border-radius:3px}
+.training-chevron{border-right:2px solid #bcb5b7;border-bottom:2px solid #bcb5b7;width:7px;height:7px;transform:rotate(45deg);margin-right:3px}
+#trainingDetails[open] .training-chevron{transform:rotate(225deg)}
+.training-body{padding-top:10px}
+.training-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 10px}
+.training-grid label{gap:3px}
+.training-body>.check{margin:8px 0}
+#home .training-settings .outline{margin-top:6px;padding:7px 10px;font-size:12px;border-radius:8px}
+.training-settings .actions{gap:6px}
+.training-body>.training-name{margin:9px 0 4px}
+.training-settings .map-credit{font-size:10px;line-height:1.35}
+@media(max-width:550px){.training-grid{grid-template-columns:1fr}}

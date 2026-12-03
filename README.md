@@ -47,3 +47,5 @@ Expected human counts are advisory and only validate the 32-slot planning total.
 ## Roster confirmation (0.3.2)
 
 After initial AI activation, send a bounded, correlated roster-v1 request to Smart Bots 2.0.10. It waits for a human team selection, rebuilds the bot roster at the requested difficulty, verifies the actual CT/T counts after restart and acknowledges. It does not permanently enforce the template, so F6 remains usable. On an older plugin or mismatch the launcher reports unconfirmed, not success. Engine limits, real joins and timing require CS2 runtime testing.
+
+Training controls are compact: preset selection and live bot/slot summary stay visible, with advanced settings collapsed by default. Existing saved presets and launch settings are unchanged.
