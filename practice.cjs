@@ -8,11 +8,11 @@ const delay=ms=>new Promise(r=>setTimeout(r,ms));
 async function recent(log,since){
  let h;try{h=await fs.open(log,'r');const {size}=await h.stat();const start=Math.max(0,size-128*1024);const b=Buffer.alloc(size-start);const {bytesRead}=await h.read(b,0,b.length,start);return b.subarray(0,bytesRead).toString('utf8').split(/\r?\n/).filter(line=>{const stamp=line.slice(0,line.indexOf(' '));return Number.isFinite(Date.parse(stamp))&&Date.parse(stamp)>=since;});}catch(e){if(e.code==='ENOENT'||e.code==='EBUSY')return [];throw e;}finally{if(h)await h.close();}
 }
-function ready(lines,map,sessionMode=false,workshopId=null){
+function ready(lines,map,sessionMode=false,workshopId=null,internalName=null){
  const ticks=lines.filter(l=>l.includes(' tick: '));
  const t=ticks.at(-1)||'';
  const starts=lines.filter(l=>l.includes(' map started: '));
- if(starts.length){const actual=starts.at(-1).split(' map started: ').at(-1).replaceAll('\\','/');if(map===siegeLaunch.MAP&&workshopId===siegeLaunch.WORKSHOP_ID){if(!siegeLaunch.matchesMap(actual))return false;}else if(actual!==map&&(!workshopId||actual!=='workshop/'+workshopId+'/'+map))return false;}else if(workshopId)return false;
+ if(starts.length){const actual=starts.at(-1).split(' map started: ').at(-1).replaceAll('\\','/');if(map===siegeLaunch.MAP&&workshopId===siegeLaunch.WORKSHOP_ID){if(!siegeLaunch.matchesMap(actual)&&(!internalName||actual!==internalName))return false;}else if(actual!==map&&actual!==internalName&&(!workshopId||!actual.startsWith('workshop/'+workshopId+'/')))return false;}else if(workshopId)return false;
  if(!starts.length&&!lines.some(l=>l.includes(' load entered;')))return false;
  return sessions.readyMode(t,sessionMode)&&/\bcheats=True\b/.test(t)&&/\bnativeAI=True\b/.test(t)&&/\bcontrolling=0\b/.test(t)&&/\bgate=True\b/.test(t)&&/\bnav=True\b/.test(t);
 }
@@ -62,22 +62,23 @@ async function confirmSiege({log,request,progress,signal,isRunning}){
  }catch(e){if(!signal.aborted)progress('ИИ: Zombie Siege не подтверждён — '+e.message);return false;}
  finally{if(owned){try{const s=await fs.lstat(request);if(s.isFile()&&!s.isSymbolicLink()&&s.mtimeMs>=sent-5&&s.mtimeMs<=sent+2000&&(await fs.readFile(request,'utf8')).trim()===p.text)await fs.unlink(request);}catch{}}}
 }
-async function activate({game,map,workshopId=null,since,progress,signal,isRunning,privateLan=false,sessionMode=privateLan,onConfirmed=()=>{},profile=null,settings=null,siege=false}){
+async function activate({game,map,workshopId=null,internalName=null,since,progress,signal,isRunning,privateLan=false,sessionMode=privateLan,onConfirmed=()=>{},profile=null,settings=null,siege=false,manualSiege=false}){
  const dir=path.join(game,'addons','counterstrikesharp','plugins','KokkBridge');
  const log=path.join(dir,'kokk_runtime.log'),request=path.join(dir,'kokk_request.txt');
- const until=Date.now()+90000;
- const fallback='ИИ: не подтверждён. На локальной карте введи css_kokk_all и css_kokk_status.';
+ const until=Date.now()+(workshopId?180000:90000);
+ const fallback=workshopId?'ИИ: карта не подтверждена. В меню CS2 открой консоль: '+(sessionMode==='solo'?'map_workshop ':'host_workshop_map ')+workshopId+(sessionMode==='solo'&&internalName?' '+internalName:'')+(manualSiege?' · после загрузки: sv_lan 1; sv_cheats 1; css_kokk_siege start':''):(manualSiege?'ИИ: карта не подтверждена. После загрузки введи css_kokk_siege start.':'ИИ: не подтверждён. На локальной карте введи css_kokk_all и css_kokk_status.');
  const packet=profile?profiles.request(profile):null;
  const requestText=packet?.text||'all';
  let owned=false,requestAt=0;
  try{
   while(Date.now()<until&&!signal.aborted){
    const lines=await recent(log,since);
-   if(!owned&&ready(lines,map,sessionMode,workshopId)){
+   if(!owned&&ready(lines,map,sessionMode,workshopId,internalName)){
     await delay(1500);
     if(signal.aborted)return;
     const confirmed=await recent(log,since);
-    if(!ready(confirmed,map,sessionMode,workshopId)||!await isRunning())continue;
+    if(!ready(confirmed,map,sessionMode,workshopId,internalName)||!await isRunning())continue;
+    if(manualSiege){progress('ИИ: карта готова. Запуск осады вручную: css_kokk_siege start');onConfirmed();return;}
     if(siege&&!siegeLaunch.supported(confirmed)){progress('ИИ: для Zombie Siege обнови серверный мод до 2.4.12+; осада не запущена.');return;}
     requestAt=Date.now();
     try{await fs.writeFile(request,requestText,{flag:'wx'});owned=true;}catch(e){if(e.code==='EEXIST'){progress('ИИ: уже есть локальный запрос. Проверь css_kokk_status.');return;}throw e;}
