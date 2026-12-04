@@ -23,13 +23,23 @@ async function workshopRoots(game,steam){
  }
  return [...new Set(roots)];
 }
+// Known Workshop items can launch by published ID even if Steam's cache is elsewhere.
+async function nightPackage(dir,depth=0){
+ for(const entry of await directory(dir)){
+  if(entry.isFile()&&/\.vpk$/i.test(entry.name))return true;
+  if(depth<3&&entry.isDirectory()&&await nightPackage(path.join(dir,entry.name),depth+1))return true;
+ }
+ return false;
+}
 async function installedMaps(game,steam=''){
  if(!game)return {known:false,ids:[],local:[],workshop:{}};
  const mapsDir=path.join(game,'maps'),entries=await directory(mapsDir);
- const local=[...new Set(entries.map(fileMap).filter(validId))].sort();
+ const local=[...new Set(entries.map(fileMap).filter(id=>id!=='de_dust2_night'&&validId(id)))].sort();
  const found=new Map(), ambiguous=new Set();
  const itemToMap=new Map(Object.entries(workshopItems).map(([id,item])=>[item,id]));
  for(const root of await workshopRoots(game,steam)){
+  // Probe this exact ID directly, including nested packages and directory VPKs.
+  if(await nightPackage(path.join(root,workshopItems.de_dust2_night)))found.set('de_dust2_night',workshopItems.de_dust2_night);
   for(const item of (await directory(root)).filter(x=>x.isDirectory()&&/^\d{5,20}$/.test(x.name)).slice(0,2000)){
    const itemDir=path.join(root,item.name);
    const isPackage=x=>x.isFile()&&/\.vpk$/i.test(x.name)&&!/(?:_dir|_\d{3})\.vpk$/i.test(x.name);
@@ -77,8 +87,8 @@ function mapInfo(id){
 function modeFor(id){return mapInfo(id).mode==='wingman'?['0','2']:id.startsWith('ar_')?['1','0']:['0','1'];}
 async function validateMap(game,id,steam=''){
  if(!validId(id))throw Error('Недопустимое название карты');
+ if(id==='de_dust2_night')return {mode:modeFor(id),name:mapName(id),workshopId:workshopItems[id]};
  const inv=await installedMaps(game,steam);
- if(id==='de_dust2_night'&&inv.workshop[id]!==workshopItems[id])throw Error('DUST II NIGHT (Workshop 3447707473) не найдена. Проверь подписку и обнови список карт.');
  if(!catalog.has(id)&&!inv.ids.includes(id))throw Error('Карта не найдена в локальных файлах');
  if(inv.known&&!inv.ids.includes(id))throw Error('Карта не найдена в установленной CS2: '+id);
  return {mode:modeFor(id),name:mapName(id),workshopId:inv.workshop[id]||null};
