@@ -101,3 +101,5 @@ article{background:linear-gradient(150deg,#34313aaf,#24242bd9);border-color:#fff
 .live i,.status i{box-shadow:0 0 8px #a2c39f55}
 #fenixSettings[hidden]{display:none}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+
+.map-card[data-map="de_dust2_night"] img.map-preview-reference{filter:brightness(.38) saturate(.55) hue-rotate(15deg)}
