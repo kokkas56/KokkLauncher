@@ -64,3 +64,40 @@ select,input,textarea{width:100%;background:linear-gradient(130deg,#343437,#2828
 .training-body>.training-name{margin:9px 0 4px}
 .training-settings .map-credit{font-size:10px;line-height:1.35}
 @media(max-width:550px){.training-grid{grid-template-columns:1fr}}
+
+
+/* KOKK visual refresh — lightweight compositor motion and clear feedback. */
+:root{--red:#ed656d;--line:#ffffff16;--muted:#a9a8b1}
+.shell{background:radial-gradient(ellipse at 82% 10%,#35242c 0%,transparent 52%),radial-gradient(ellipse at 65% 85%,#26252c 0%,#18191d 58%,#141518 100%)}
+aside{background:linear-gradient(160deg,#25232a,#17181c 68%);border-right-color:#ffffff12}
+aside:before,aside:after{width:440px;height:76px;left:-150px;background:linear-gradient(90deg,transparent 4%,#7d253b70 30%,#e04b6158 55%,#a4a3ab2c 57% 64%,transparent 76%);animation:kokk-stripe 14s ease-in-out infinite alternate}
+aside:after{animation-name:kokk-stripe-bottom;animation-delay:-6s}
+@keyframes kokk-stripe{from{transform:translate(-18px,-6px) rotate(-35deg)}to{transform:translate(28px,36px) rotate(-35deg)}}
+@keyframes kokk-stripe-bottom{from{transform:translate(18px,0) rotate(35deg)}to{transform:translate(-25px,-38px) rotate(35deg)}}
+.brand{filter:drop-shadow(0 3px 12px #0005)}
+.nav{transition:background .18s,border-color .18s,transform .18s,box-shadow .18s;position:relative}
+.nav.active{background:linear-gradient(115deg,#96333e,#50252e 80%);box-shadow:0 6px 24px #a02b3824;border-color:#e4516138}
+.nav.active:before{content:"";position:absolute;left:0;top:24%;height:52%;width:3px;border-radius:4px;background:#ff8c90;box-shadow:0 0 10px #ef677b}
+.nav:hover:not(:disabled){background:linear-gradient(120deg,#ffffff13,#ffffff06);transform:translateX(3px)}
+.nav.active:hover:not(:disabled){background:linear-gradient(115deg,#ad3e4b,#602c36)}
+button{transition:background .18s,border-color .18s,filter .18s,transform .16s,box-shadow .2s}
+button:hover:not(:disabled){box-shadow:0 5px 16px #0004}
+button:active:not(:disabled){transform:translateY(1px) scale(.98);filter:brightness(.93)}
+.primary{background:linear-gradient(115deg,#a53245,#dc515b 42%,#9f3145 70%,#60252e);background-size:230% 100%;animation:kokk-gradient 12s ease-in-out infinite alternate;border-color:#e46a735c;box-shadow:0 7px 25px #a52e3c28,inset 0 1px #ffffff20}
+.primary:hover:not(:disabled){box-shadow:0 8px 26px #e34f6260;filter:brightness(1.09)}
+@keyframes kokk-gradient{from{background-position:0 50%}to{background-position:100% 50%}}
+input,select,textarea{transition:border-color .18s,box-shadow .18s;background:linear-gradient(135deg,#303039,#24242c)}
+input:hover,select:hover,textarea:hover{border-color:#ffffff45}
+input:focus,select:focus,textarea:focus{border-color:#db6877;box-shadow:0 0 0 3px #d94e6520}
+article{background:linear-gradient(150deg,#34313aaf,#24242bd9);border-color:#ffffff14;box-shadow:0 4px 18px #0002}
+.tab{max-width:920px}
+.map-grid{gap:12px;max-height:420px;padding:5px 8px 10px 5px}
+.map-card{border-radius:13px;border-color:#ffffff20;transition:border-color .2s,box-shadow .2s,transform .2s,opacity .2s}
+.map-card img{transition:filter .25s,transform .35s}
+.map-card:hover:not(:disabled){border-color:#e16b79;box-shadow:0 5px 18px #0007;transform:translateY(-2px)}
+.map-card:hover:not(:disabled) img{transform:scale(1.045)}
+.map-card[aria-pressed=true]{border:2px solid #ed727d;box-shadow:0 0 0 2px #e75a6b22,0 5px 20px #0005}
+.map-card[aria-pressed=true] span{color:#fff}
+.live i,.status i{box-shadow:0 0 8px #a2c39f55}
+#fenixSettings[hidden]{display:none}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
