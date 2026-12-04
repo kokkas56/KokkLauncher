@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld('kokk',Object.freeze({
  repair:()=>ipcRenderer.invoke('repair'),
  diagnose:()=>ipcRenderer.invoke('diagnose'),
  play:(map,privateLan,settings,wheels)=>ipcRenderer.invoke('play',map,privateLan,settings,wheels),
+ playSiege:(session,wheels)=>ipcRenderer.invoke('play-siege',session,wheels),
  trainingReverse:p=>ipcRenderer.invoke('training-reverse',p),
  openWorkshop:id=>ipcRenderer.invoke('open-workshop',id),
  saveProfile:(profile,use)=>ipcRenderer.invoke('save-profile',profile,use),

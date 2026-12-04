@@ -3,6 +3,7 @@ const path=require('node:path');
 const profiles=require('./ai-profile.cjs');
 const sessions=require('./private-session.cjs');
 const roster=require('./roster.cjs');
+const siegeLaunch=require('./siege-launch.cjs');
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 async function recent(log,since){
  let h;try{h=await fs.open(log,'r');const {size}=await h.stat();const start=Math.max(0,size-128*1024);const b=Buffer.alloc(size-start);const {bytesRead}=await h.read(b,0,b.length,start);return b.subarray(0,bytesRead).toString('utf8').split(/\r?\n/).filter(line=>{const stamp=line.slice(0,line.indexOf(' '));return Number.isFinite(Date.parse(stamp))&&Date.parse(stamp)>=since;});}catch(e){if(e.code==='ENOENT'||e.code==='EBUSY')return [];throw e;}finally{if(h)await h.close();}
@@ -42,7 +43,26 @@ async function confirmRoster({settings,log,request,progress,signal,isRunning}){
  }catch(e){if(!signal.aborted)progress('ИИ: состав не подтверждён — '+e.message);return false;}
  finally{if(owned){try{const s=await fs.lstat(request);if(s.isFile()&&!s.isSymbolicLink()&&s.mtimeMs>=sent-5&&s.mtimeMs<=sent+2000&&(await fs.readFile(request,'utf8')).trim()===p.text)await fs.unlink(request);}catch{}}}
 }
-async function activate({game,map,workshopId=null,since,progress,signal,isRunning,privateLan=false,sessionMode=privateLan,onConfirmed=()=>{},profile=null,settings=null}){
+async function confirmSiege({log,request,progress,signal,isRunning}){
+ const p=siegeLaunch.request(),sent=Date.now();let owned=false;
+ try{
+  if(signal.aborted||!await isRunning())return false;
+  await fs.writeFile(request,p.text,{flag:'wx'});owned=true;
+  progress('ИИ: Zombie Siege — запрос запуска. Выбери CT.');
+  let accepted=false;
+  while(!signal.aborted&&Date.now()-sent<45000){
+   const r=siegeLaunch.reply(await recent(log,sent),p);accepted||=r.accepted;
+   if(!r.pending){progress('ИИ: Zombie Siege — '+r.message);return r.ok;}
+   if(!accepted&&Date.now()-sent>15000)break;
+   if(!await isRunning())return false;
+   await delay(1000);
+  }
+  if(!signal.aborted)progress('ИИ: Zombie Siege не подтверждён. Нужен Smart Bots 2.2.1+. Проверь CT и kokk_runtime.log.');
+  return false;
+ }catch(e){if(!signal.aborted)progress('ИИ: Zombie Siege не подтверждён — '+e.message);return false;}
+ finally{if(owned){try{const s=await fs.lstat(request);if(s.isFile()&&!s.isSymbolicLink()&&s.mtimeMs>=sent-5&&s.mtimeMs<=sent+2000&&(await fs.readFile(request,'utf8')).trim()===p.text)await fs.unlink(request);}catch{}}}
+}
+async function activate({game,map,workshopId=null,since,progress,signal,isRunning,privateLan=false,sessionMode=privateLan,onConfirmed=()=>{},profile=null,settings=null,siege=false}){
  const dir=path.join(game,'addons','counterstrikesharp','plugins','KokkBridge');
  const log=path.join(dir,'kokk_runtime.log'),request=path.join(dir,'kokk_request.txt');
  const until=Date.now()+90000;
@@ -65,7 +85,7 @@ async function activate({game,map,workshopId=null,since,progress,signal,isRunnin
    if(owned){
     const fresh=await recent(log,requestAt);
     const reply=packet?profiles.reply(fresh,packet.id):result(fresh);
-    if(reply){progress(reply.ok?(packet?'ИИ: профиль и полный пресет подтверждены.':'ИИ: полный пресет подтверждён плагином.'):'ИИ: '+(reply.applied?'профиль применён, но не все провайдеры доступны. ':'')+reply.message);if(reply.ok){if(settings&&!signal.aborted)await confirmRoster({settings,log,request,progress,signal,isRunning});if(!signal.aborted)onConfirmed();}return;}
+    if(reply){progress(reply.ok?(packet?'ИИ: профиль и полный пресет подтверждены.':'ИИ: полный пресет подтверждён плагином.'):'ИИ: '+(reply.applied?'профиль применён, но не все провайдеры доступны. ':'')+reply.message);if(reply.ok){const rosterOk=settings&&!signal.aborted?await confirmRoster({settings,log,request,progress,signal,isRunning}):false;if(siege){if(!rosterOk||signal.aborted)return;if(!await confirmSiege({log,request,progress,signal,isRunning}))return;}if(!signal.aborted)onConfirmed();}return;}
     if(Date.now()-requestAt>18000)break;
    }
    await delay(1000);

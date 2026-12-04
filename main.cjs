@@ -13,6 +13,7 @@ const aiProfile=require('./ai-profile.cjs');
 const telemetry=require('./telemetry.cjs');
 const sessions=require('./private-session.cjs');
 const training=require('./training-presets.cjs');
+const siegeLaunch=require('./siege-launch.cjs');
 const wheelLaunch=require('./wheel-launch.cjs');
 let practiceWatch=null,lanSession=null;
 const LAN_PORT=27015;
@@ -141,7 +142,8 @@ async function rollback(){
 }
 function storedProfile(){try{return aiProfile.validate(store.aiProfile)}catch{return {...aiProfile.presets.active}}}
 async function saveProfile(profile,use){if(typeof use!=='boolean')throw Error('Некорректный режим профиля');const p=aiProfile.validate(profile);const old=store.aiProfile,oldUse=store.profileEnabled;store.aiProfile=p;store.profileEnabled=use;try{await save()}catch(e){store.aiProfile=old;store.profileEnabled=oldUse;throw e}return {message:'Профиль сохранён. Применяется при следующем запуске тренировки.'};}
-async function play(map='de_dust2',requested='solo',settings=null,wheels='kokk'){
+async function play(map='de_dust2',requested='solo',settings=null,wheels='kokk',siege=false){
+ if(siege){map=siegeLaunch.MAP;settings=siegeLaunch.settings;}
  const sessionMode=sessions.mode(requested),shared=sessionMode!=='solo';
  if(!game||!current())throw Error('Сначала установи сборку через лаунчер.');
  if(await pack.metamodStatus(game)!=='ok')throw Error('MetaMod не подключён в gameinfo.gi. Steam мог сбросить файл. Восстанови сборку в лаунчере перед тренировкой.');
@@ -165,8 +167,8 @@ async function play(map='de_dust2',requested='solo',settings=null,wheels='kokk')
  const child=spawn(path.join(steam,'steam.exe'),['-applaunch','730','-insecure','-maxplayers_override','32','+sv_lan',sessionMode==='internet'?'0':'1',...(shared?['-port',String(LAN_PORT),'+sv_password',password]:[]),'+game_type',mode[0],'+game_mode',mode[1],...(workshopId?['+host_workshop_map',workshopId]:['+map',map]),'+sv_cheats','1','+exec_async',cfg,...wheel.args],{detached:true,stdio:'ignore'});
  try{await new Promise((resolve,reject)=>{child.once('spawn',resolve);child.once('error',reject)});}catch(e){lanSession=null;await setSessionMarker(game,'solo',null).catch(()=>{});throw e;}child.unref();
  const isRunning=async()=>{const r=await exec('tasklist.exe',['/FI','IMAGENAME eq cs2.exe','/FO','CSV','/NH'],{windowsHide:true});return /"cs2\.exe"/i.test(r.stdout);};
- practice.activate({game,map,workshopId,since,progress,signal:watch.signal,isRunning,sessionMode,settings,profile:store.profileEnabled===true?storedProfile():null,onConfirmed:()=>{if(shared&&lanSession?.game===game&&!watch.signal.aborted){lanSession.confirmed=true;if(win&&!win.isDestroyed())win.webContents.send('pack-status');}}}).catch(e=>progress('ИИ: не подтверждён. '+e.message));
- return {message:(shared?'Приватная '+(sessionMode==='internet'?'интернет':'LAN')+'-сессия ':'Локальная карта ')+map+' — ожидаем подтверждения FENIX и Kokk.'+wheel.note};
+ practice.activate({game,map,workshopId,since,progress,signal:watch.signal,isRunning,sessionMode,settings,siege,profile:!siege&&store.profileEnabled===true?storedProfile():null,onConfirmed:()=>{if(shared&&lanSession?.game===game&&!watch.signal.aborted){lanSession.confirmed=true;if(win&&!win.isDestroyed())win.webContents.send('pack-status');}}}).catch(e=>progress('ИИ: не подтверждён. '+e.message));
+ return {message:(siege?'Zombie Siege · выбери CT. ':'')+(shared?'Приватная '+(sessionMode==='internet'?'интернет':'LAN')+'-сессия ':'Локальная карта ')+map+' — ожидаем подтверждения FENIX и Kokk.'+wheel.note};
 }
 
 const PACK_REPO='kokkas56/KokkFenix-pack';
@@ -237,6 +239,7 @@ app.whenReady().then(async()=>{
  bind('repair',()=>exclusive(repairInstall));
  bind('diagnose',()=>exclusive(diagnose));
  bind('play',(map,privateLan,settings,wheels)=>exclusive(()=>play(map,privateLan,settings,wheels)));
+ bind('play-siege',(session,wheels)=>exclusive(()=>play(siegeLaunch.MAP,session,siegeLaunch.settings,wheels,true)));
  bind('training-reverse',p=>training.reverse(p));
  bind('open-workshop',async id=>{await shell.openExternal(mapCatalog.workshopURL(id));return {message:'В Steam Workshop нажми «Подписаться». После загрузки нажми «Обновить список карт».'};});
  bind('save-profile',(profile,use)=>exclusive(()=>saveProfile(profile,use)));

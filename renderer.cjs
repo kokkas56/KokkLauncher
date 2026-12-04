@@ -28,7 +28,7 @@ function updateMap(){
   b.hidden=!match;if(match)count++;
  }
  $('mapCount').textContent='Показано: '+count+' из '+cards().length+(inventory.known?' · установлено: '+inventory.ids.length:'');
- $('play').disabled=busy||!lastStatus.game||!lastStatus.installed||selected?.dataset.available==='no'||profileDirty;if(trainingInit)trainingHint();
+ $('play').disabled=busy||!lastStatus.game||!lastStatus.installed||selected?.dataset.available==='no'||profileDirty;const dust=cards().find(b=>b.dataset.map==='de_dust2');$('playSiege').disabled=busy||!lastStatus.game||!lastStatus.installed||dust?.dataset.available==='no';if(trainingInit)trainingHint();
 }
 let lastStatus={};
 function renderLan(s){
@@ -120,6 +120,7 @@ $('trainingSwap').onclick=()=>run(async()=>{const p=await window.kokk.trainingRe
 $('trainingSave').onclick=()=>run(async()=>{const name=$('trainingName').value.trim();if(!name)throw Error('Введи название шаблона.');if(trainingCustom.length>=30)throw Error('Максимум 30 своих шаблонов.');const p=readTraining();await window.kokk.trainingReverse(p);const id=String(Date.now())+'-'+Math.random().toString(36).slice(2,8);trainingCustom.push({id,name,settings:p});renderTrainingOptions('custom:'+id);saveTrainingLocal();return {message:'Шаблон сохранён.'};});
 $('trainingDelete').onclick=()=>run(async()=>{const id=$('trainingPreset').value;if(!id.startsWith('custom:'))return {message:'Выбери свой шаблон.'};trainingCustom=trainingCustom.filter(p=>'custom:'+p.id!==id);renderTrainingOptions('edited');saveTrainingLocal();return {message:'Шаблон удалён.'};});
 $('play').onclick=()=>run(()=>window.kokk.play(selectedMap,$('sessionMode').value,$('trainingEnabled').checked?readTraining():null,$('trainingWheels').value));
+$('playSiege').onclick=()=>run(()=>window.kokk.playSiege($('sessionMode').value,$('trainingWheels').value));
 $('copyLanInvite').onclick=()=>run(()=>window.kokk.copyLanInvite(lastStatus.sessionMode==='internet'?$('internetAddress').value:$('lanAddress').value));
 $('inspectRelease').onclick=()=>run(()=>window.kokk.inspectRelease($('releaseVersion').value));
 $('draft').onclick=()=>run(()=>window.kokk.draft($('releaseVersion').value,$('releaseNotes').value));
