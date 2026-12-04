@@ -1,5 +1,7 @@
 const $=id=>document.getElementById(id);
 let busy=false,selectedMap='de_dust2',inventory={known:false,ids:[]},firstMapScan=true;
+function siegeSelected(){return $('mapFilter').value==='siege';}
+function siegeMap(id){return id==='de_dust2'||id==='de_dust2_night';}
 function cards(){return [...document.querySelectorAll('[data-map]')];}
 function mapTeamLabel(info){if(!info?.teams)return 'Размер не проверен';const [lo,hi]=info.teams;return lo===hi?'Рек. '+lo+'×'+lo+' · '+(lo*2)+' игр.':'Рек. '+(lo*2)+'–'+(hi*2)+' игроков';}
 function decorateMap(b,info){
@@ -13,6 +15,9 @@ function decorateMap(b,info){
  tag.textContent=b.querySelector('.map-preview-reference')?'Превью варианта':b.querySelector('img')?'':'Нет превью';tag.hidden=!tag.textContent;
 }
 function updateMap(){
+ const siege=siegeSelected();
+ if(siege&&!siegeMap(selectedMap))selectedMap='de_dust2';
+ $('fenixSettings').hidden=siege;
  const selected=cards().find(b=>b.dataset.map===selectedMap);
  $('selectedName').textContent=selected?.querySelector('span')?.textContent||selectedMap;
  const infoSelected=lastStatus.mapInfo?.[selectedMap];const cap=infoSelected?.capacity;
@@ -23,12 +28,13 @@ function updateMap(){
  let count=0;
  for(const b of cards()){
   b.setAttribute('aria-pressed',String(b.dataset.map===selectedMap));
-  const info=lastStatus.mapInfo?.[b.dataset.map];const teams=info?.teams;const teamMatch=team==='all'||(team==='unknown'?!teams:Boolean(teams&&Number(team)>=teams[0]&&Number(team)<=teams[1]));const timeMatch=time==='all'||(time==='night'?info?.night:!info?.night);
-  const match=teamMatch&&timeMatch&&(!q||(b.dataset.map+' '+b.textContent).toLowerCase().includes(q))&&(kind==='all'||(info?.mode||b.dataset.map.split('_')[0])===kind)&&(!$('installedOnly').checked||b.dataset.available==='yes');
+  const info=lastStatus.mapInfo?.[b.dataset.map];const teams=info?.teams;const teamMatch=siege||team==='all'||(team==='unknown'?!teams:Boolean(teams&&Number(team)>=teams[0]&&Number(team)<=teams[1]));const timeMatch=time==='all'||(time==='night'?info?.night:!info?.night);
+  const match=teamMatch&&timeMatch&&(!q||(b.dataset.map+' '+b.textContent).toLowerCase().includes(q))&&(kind==='all'||(kind==='siege'?siegeMap(b.dataset.map):(info?.mode||b.dataset.map.split('_')[0])===kind))&&(!$('installedOnly').checked||b.dataset.available==='yes');
   b.hidden=!match;if(match)count++;
  }
  $('mapCount').textContent='Показано: '+count+' из '+cards().length+(inventory.known?' · установлено: '+inventory.ids.length:'');
- $('play').disabled=busy||!lastStatus.game||!lastStatus.installed||selected?.dataset.available==='no'||profileDirty;const nightReady=inventory.workshop?.de_dust2_night==='3447707473';$('playSiege').disabled=busy||!lastStatus.game||!lastStatus.installed;$('siegeMapState').textContent=nightReady?'DUST II NIGHT найдена. Запуск миссии автоматически.':'DUST II NIGHT: запуск через Steam по Workshop ID 3447707473. Если нужно, Steam догрузит карту.';if(trainingInit)trainingHint();
+ const visible=cards().filter(b=>!b.hidden);if(visible.length&&!visible.some(b=>b.dataset.map===selectedMap)){selectedMap=visible[0].dataset.map;return updateMap();}
+ $('play').disabled=busy||!lastStatus.game||!lastStatus.installed||!selected||selected.hidden||selected.dataset.available==='no'||(!siege&&profileDirty);if(siege)$('mapHint').textContent='Зомби-осада · после загрузки введи в консоль: sv_cheats 1; css_kokk_siege start';if(trainingInit)trainingHint();
 }
 let lastStatus={};
 function renderLan(s){
@@ -119,8 +125,7 @@ $('trainingWheels').onchange=saveTrainingLocal;
 $('trainingSwap').onclick=()=>run(async()=>{const p=await window.kokk.trainingReverse(readTraining());writeTraining(p);renderTrainingOptions('edited');saveTrainingLocal();return {message:'Стороны шаблона поменяны.'};});
 $('trainingSave').onclick=()=>run(async()=>{const name=$('trainingName').value.trim();if(!name)throw Error('Введи название шаблона.');if(trainingCustom.length>=30)throw Error('Максимум 30 своих шаблонов.');const p=readTraining();await window.kokk.trainingReverse(p);const id=String(Date.now())+'-'+Math.random().toString(36).slice(2,8);trainingCustom.push({id,name,settings:p});renderTrainingOptions('custom:'+id);saveTrainingLocal();return {message:'Шаблон сохранён.'};});
 $('trainingDelete').onclick=()=>run(async()=>{const id=$('trainingPreset').value;if(!id.startsWith('custom:'))return {message:'Выбери свой шаблон.'};trainingCustom=trainingCustom.filter(p=>'custom:'+p.id!==id);renderTrainingOptions('edited');saveTrainingLocal();return {message:'Шаблон удалён.'};});
-$('play').onclick=()=>run(()=>window.kokk.play(selectedMap,$('sessionMode').value,$('trainingEnabled').checked?readTraining():null,$('trainingWheels').value));
-$('playSiege').onclick=()=>run(()=>window.kokk.playSiege($('sessionMode').value,$('trainingWheels').value));
+$('play').onclick=()=>run(()=>window.kokk.play(selectedMap,$('sessionMode').value,!siegeSelected()&&$('trainingEnabled').checked?readTraining():null,$('trainingWheels').value,siegeSelected()));
 $('copyLanInvite').onclick=()=>run(()=>window.kokk.copyLanInvite(lastStatus.sessionMode==='internet'?$('internetAddress').value:$('lanAddress').value));
 $('inspectRelease').onclick=()=>run(()=>window.kokk.inspectRelease($('releaseVersion').value));
 $('draft').onclick=()=>run(()=>window.kokk.draft($('releaseVersion').value,$('releaseNotes').value));
