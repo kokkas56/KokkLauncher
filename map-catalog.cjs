@@ -17,7 +17,7 @@ async function workshopRoots(game,steam){
  // A typical CS2 install is <library>/steamapps/common/Counter-Strike Global Offensive/game/csgo.
  let dir=path.resolve(game);
  for(let i=0;i<7;i++){if(path.basename(dir).toLowerCase()==='steamapps'){roots.push(path.join(dir,'workshop','content','730'));break;}const next=path.dirname(dir);if(next===dir)break;dir=next;}
- roots.push(path.join(game,'maps','workshop'));
+ roots.push(path.join(game,'maps','workshop'),path.resolve(game,'../bin/win64/steamapps/workshop/content/730'));
  if(steam){roots.push(path.join(steam,'steamapps','workshop','content','730'));
   try{const vdf=await fs.readFile(path.join(steam,'steamapps','libraryfolders.vdf'),'utf8');for(const match of vdf.matchAll(/"path"\s*"([^"\r\n]+)"/gi))roots.push(path.join(match[1].replace(/\\\\/g,'\\'),'steamapps','workshop','content','730'));}catch{}
  }
@@ -82,15 +82,49 @@ function mapInfo(id){
  const mode=wingman?'wingman':id.startsWith('ar_')?'ar':id.startsWith('cs_')?'cs':'de';
  // Recommendations are UI suggestions, not verified map spawn counts or limits.
  const teams=wingman?[2,2]:standard?(mode==='ar'?(base==='ar_pool_day'?[2,5]:[3,5]):[5,5]):null;
- return {name:mapName(id),night,mode,preview,teams,verifiedLimit:null};
+ return {name:mapName(id),night,mode,preview,teams,verifiedLimit:null,siege:siegeMap(id)};
+}
+function siegeMap(id){return id==='de_dust2'||id==='de_dust2_night';}
+function matchesFilter(id,kind){return kind==='all'||(kind==='siege'?siegeMap(id):mapInfo(id).mode===kind);}
+function workshopMapName(text){
+ const names=new Set();
+ for(const m of text.matchAll(/"(?:map|mapname|map_name|mapfile|map_file)"\s*"([^"\r\n]+)"/gi)){
+  const name=m[1].replaceAll('\\','/').replace(/^maps\//i,'').replace(/\.(?:vmap|vmap_c|vpk)$/i,'');
+  if(/^[a-z0-9_][a-z0-9_-]{0,127}$/i.test(name))names.add(name.toLowerCase());
+ }
+ return names.size===1?[...names][0]:null;
+}
+async function resolveWorkshopName(game,steam,item){
+ const names=new Set();
+ for(const root of await workshopRoots(game,steam)){
+  const dir=path.join(root,item);
+  for(const sub of [dir,path.join(dir,'maps'),path.join(dir,'content'),path.join(dir,'content','maps')]){
+   for(const entry of await directory(sub)){
+    if(!entry.isFile())continue;
+    if(entry.name.toLowerCase()==='publish_data.txt'){
+     try{const p=path.join(sub,entry.name);const st=await fs.stat(p);if(st.size<=128*1024){const name=workshopMapName(await fs.readFile(p,'utf8'));if(name)names.add(name);}}catch{}
+    }else if(sub.endsWith(path.sep+'maps')&&/\.vpk$/i.test(entry.name)){
+     const name=fileMap(entry);if(validId(name))names.add(name);
+    }
+   }
+  }
+ }
+ return names.size===1?[...names][0]:null;
+}
+function launchArgs(map,workshopId=null,internalName=null,shared=false){
+ if(!validId(map))throw Error('Недопустимое название карты');
+ if(!workshopId)return ['+map',map];
+ if(!/^\d{5,20}$/.test(workshopId))throw Error('Некорректный Workshop ID');
+ if(internalName!==null&&!/^[a-z0-9_][a-z0-9_-]{0,127}$/i.test(internalName))throw Error('Некорректное имя Workshop карты');
+ return shared?['+host_workshop_map',workshopId]:['+map_workshop',workshopId,...(internalName?[internalName]:[])];
 }
 function modeFor(id){return mapInfo(id).mode==='wingman'?['0','2']:id.startsWith('ar_')?['1','0']:['0','1'];}
 async function validateMap(game,id,steam=''){
  if(!validId(id))throw Error('Недопустимое название карты');
- if(id==='de_dust2_night')return {mode:modeFor(id),name:mapName(id),workshopId:workshopItems[id]};
+ if(id==='de_dust2_night'){const workshopId=workshopItems[id];return {mode:modeFor(id),name:mapName(id),workshopId,internalName:await resolveWorkshopName(game,steam,workshopId)};}
  const inv=await installedMaps(game,steam);
  if(!catalog.has(id)&&!inv.ids.includes(id))throw Error('Карта не найдена в локальных файлах');
  if(inv.known&&!inv.ids.includes(id))throw Error('Карта не найдена в установленной CS2: '+id);
- return {mode:modeFor(id),name:mapName(id),workshopId:inv.workshop[id]||null};
+ const workshopId=inv.workshop[id]||null;return {mode:modeFor(id),name:mapName(id),workshopId,internalName:workshopId?await resolveWorkshopName(game,steam,workshopId):null};
 }
-module.exports={catalog,validId,installedMaps,mapName,modeFor,validateMap,mapInfo,workshopURL,mapCapacity};
+module.exports={siegeMap,matchesFilter,workshopMapName,resolveWorkshopName,launchArgs,catalog,validId,installedMaps,mapName,modeFor,validateMap,mapInfo,workshopURL,mapCapacity};
