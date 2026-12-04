@@ -16,3 +16,16 @@ test('detect installed maps without treating VPK fragments as maps',async t=>{
  await assert.rejects(m.validateMap(root,'de_nuke'),/не найдена/);
  await assert.rejects(m.validateMap(root,'de_test;quit'));
 });
+
+test('discover downloaded Dust II Night in Steam Workshop and use its numeric launch id',async t=>{
+ const root=await fs.mkdtemp(path.join(os.tmpdir(),'night-map-test-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));
+ const game=path.join(root,'steamapps','common','Counter-Strike Global Offensive','game','csgo');
+ const dir=path.join(root,'steamapps','workshop','content','730','3447707473');
+ await fs.mkdir(path.join(game,'maps'),{recursive:true});await fs.writeFile(path.join(game,'maps','de_dust2.vpk'),'');
+ await assert.rejects(m.validateMap(game,m.nightId,root),/не найдена/);
+ await fs.mkdir(dir,{recursive:true});await fs.writeFile(path.join(dir,'de_dust2_night.vpk'),'test');
+ const inv=await m.installedMaps(game,root);assert.ok(inv.ids.includes(m.nightId));assert.ok(inv.ids.includes('de_dust2'));
+ assert.equal(inv.workshopMaps[m.nightId].name,'DUST II NIGHT');
+ const result=await m.validateMap(game,m.nightId,root);assert.deepEqual(result.launchArgs,['+map_workshop','3447707473']);
+ assert.deepEqual((await m.validateMap(game,'de_dust2',root)).launchArgs,['+map','de_dust2']);
+});
