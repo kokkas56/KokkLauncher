@@ -12,7 +12,14 @@ function decorateMap(b,info){
  meta.textContent=mapTeamLabel(info);let cap=b.querySelector('.map-capacity');if(!cap){cap=document.createElement('small');cap.className='map-capacity';b.append(cap);}cap.textContent=info.capacity?'До '+info.capacity.total+' по спавнам · CT '+info.capacity.ct+' / T '+info.capacity.t:'Макс. карты: не измерен';let availability=b.querySelector('.map-availability');if(!availability){availability=document.createElement('small');availability.className='map-availability';b.append(availability);}availability.textContent=b.dataset.available==='no'?'Не найден VPK · Workshop':b.dataset.source==='workshop'?(b.dataset.available==='yes'?'Steam Workshop · найдена':'Steam Workshop · загрузка через Steam'):b.dataset.available==='yes'?'Установлена':'Не проверено';
  if(!b.querySelector('img')&&info.preview){const source=cards().find(c=>c.dataset.map===info.preview)?.querySelector('img');if(source){const img=source.cloneNode();img.classList.add('map-preview-reference');b.prepend(img);}}
  let tag=b.querySelector('.map-preview-label');if(!tag){tag=document.createElement('small');tag.className='map-preview-label';b.append(tag);}
- tag.textContent=b.querySelector('.map-preview-reference')?'Превью варианта':b.querySelector('img')?'':'Нет превью';tag.hidden=!tag.textContent;
+ tag.textContent=b.querySelector('.map-preview-reference')?(b.dataset.map==='de_dust2_night'?'Дневное фото · ориентир':'Превью варианта'):b.querySelector('img')?'':'Нет превью';tag.hidden=!tag.textContent;
+}
+function installNightPreviewFallback(){
+ const card=cards().find(b=>b.dataset.map==='de_dust2_night'),img=card?.querySelector('img');
+ if(!img)return;
+ const fallback=()=>{if(img.classList.contains('map-preview-reference')){img.remove();decorateMap(card,lastStatus.mapInfo?.de_dust2_night);return;}img.classList.add('map-preview-reference');img.src='maps/de_dust2.jpg';const tag=card.querySelector('.map-preview-label');if(tag){tag.hidden=false;tag.textContent='Дневное фото · ориентир';}};
+ img.addEventListener('error',fallback);
+ if(img.complete&&!img.naturalWidth)fallback();
 }
 function updateMap(){
  const siege=siegeSelected();
@@ -131,6 +138,7 @@ $('inspectRelease').onclick=()=>run(()=>window.kokk.inspectRelease($('releaseVer
 $('draft').onclick=()=>run(()=>window.kokk.draft($('releaseVersion').value,$('releaseNotes').value));
 $('publish').onclick=()=>run(()=>window.kokk.publish($('releaseVersion').value,$('reviewed').checked));
 $('reviewed').onchange=()=>{$('publish').disabled=busy||!$('reviewed').checked;};
+installNightPreviewFallback();
 window.kokk.onProgress(m=>{$('log').textContent=m;if(m.startsWith('ИИ:'))$('aiStatus').textContent=m;});
 window.kokk.onPackStatus(async()=>{if(!busy)try{render(await window.kokk.status());}catch(e){$('log').textContent=e.message;}});
 run(()=>window.kokk.check());
