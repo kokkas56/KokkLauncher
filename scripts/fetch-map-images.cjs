@@ -15,6 +15,18 @@ function verifyImage(id,b,sha,ext){
  const actual=crypto.createHash('sha1').update('blob '+b.length+'\0').update(b).digest('hex');
  if(actual!==sha)throw Error('Image SHA mismatch: '+id);
 }
+const nightPreviewURL='https://images.steamusercontent.com/ugc/13571171535274906700/7ED97CD26BC62262D698CA207A12A4B2A53162AC/?ima=fit&imcolor=%23000000&imh=151&impolicy=Letterbox&imw=268&letterbox=true';
+async function downloadNightPreview(){
+ // Optional official Workshop cover. Never fail a launcher build if Steam CDN is temporarily unavailable.
+ try{
+  const r=await fetch(nightPreviewURL,{signal:AbortSignal.timeout(15000)});
+  if(!r.ok)throw Error('HTTP '+r.status);
+  const bytes=Buffer.from(await r.arrayBuffer());
+  if(bytes.length<1000||bytes.length>2*1024*1024||imageFormat(bytes)!=='jpg')throw Error('Invalid Workshop cover');
+  await fs.writeFile('maps/de_dust2_night.jpg',bytes);
+  console.log('de_dust2_night.jpg: official Workshop cover, '+bytes.length+' bytes');
+ }catch(e){console.warn('Dust II Night cover unavailable, launcher will show a labeled daylight reference: '+e.message);await fs.rm('maps/de_dust2_night.jpg',{force:true});}
+}
 async function download(){
  await fs.mkdir('maps',{recursive:true});
  for(const [id,sha,ext] of [...maps,...extraMaps]){
@@ -26,6 +38,7 @@ async function download(){
   await fs.writeFile('maps/'+id+'.'+ext,b);
   console.log(id+'.'+ext+' verified ('+b.length+' bytes)');
  }
+ await downloadNightPreview();
 }
-module.exports={imageFormat,verifyImage,maps,extraMaps};
+module.exports={imageFormat,verifyImage,maps,extraMaps,nightPreviewURL};
 if(require.main===module)download().catch(e=>{console.error(e);process.exitCode=1;});
