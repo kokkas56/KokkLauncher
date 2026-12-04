@@ -7,7 +7,7 @@ function decorateMap(b,info){
  b.querySelector('span').textContent=info.name;
  b.dataset.night=info.night?'yes':'no';
  let meta=b.querySelector('.map-meta');if(!meta){meta=document.createElement('small');meta.className='map-meta';b.append(meta);}
- meta.textContent=mapTeamLabel(info);let cap=b.querySelector('.map-capacity');if(!cap){cap=document.createElement('small');cap.className='map-capacity';b.append(cap);}cap.textContent=info.capacity?'До '+info.capacity.total+' по спавнам · CT '+info.capacity.ct+' / T '+info.capacity.t:'Макс. карты: не измерен';let availability=b.querySelector('.map-availability');if(!availability){availability=document.createElement('small');availability.className='map-availability';b.append(availability);}availability.textContent=b.dataset.available==='no'?'Не найден VPK · Workshop':b.dataset.source==='workshop'?'Steam Workshop':b.dataset.available==='yes'?'Установлена':'Не проверено';
+ meta.textContent=mapTeamLabel(info);let cap=b.querySelector('.map-capacity');if(!cap){cap=document.createElement('small');cap.className='map-capacity';b.append(cap);}cap.textContent=info.capacity?'До '+info.capacity.total+' по спавнам · CT '+info.capacity.ct+' / T '+info.capacity.t:'Макс. карты: не измерен';let availability=b.querySelector('.map-availability');if(!availability){availability=document.createElement('small');availability.className='map-availability';b.append(availability);}availability.textContent=b.dataset.available==='no'?'Не найден VPK · Workshop':b.dataset.source==='workshop'?(b.dataset.available==='yes'?'Steam Workshop · найдена':'Steam Workshop · загрузка через Steam'):b.dataset.available==='yes'?'Установлена':'Не проверено';
  if(!b.querySelector('img')&&info.preview){const source=cards().find(c=>c.dataset.map===info.preview)?.querySelector('img');if(source){const img=source.cloneNode();img.classList.add('map-preview-reference');b.prepend(img);}}
  let tag=b.querySelector('.map-preview-label');if(!tag){tag=document.createElement('small');tag.className='map-preview-label';b.append(tag);}
  tag.textContent=b.querySelector('.map-preview-reference')?'Превью варианта':b.querySelector('img')?'':'Нет превью';tag.hidden=!tag.textContent;
@@ -16,7 +16,7 @@ function updateMap(){
  const selected=cards().find(b=>b.dataset.map===selectedMap);
  $('selectedName').textContent=selected?.querySelector('span')?.textContent||selectedMap;
  const infoSelected=lastStatus.mapInfo?.[selectedMap];const cap=infoSelected?.capacity;
- $('mapHint').textContent=(selected?.dataset.available==='no'?'Карта не найдена в обычной папке CS2 или Workshop. Открой мастерскую, подпишись и обнови список. ':selected?.dataset.source==='workshop'?'Карта Workshop найдена; запуск экспериментальный. ':selectedMap.startsWith('ar_')?'Гонка вооружений: совместимость Kokk/FENIX ещё проверяется. ':'')+(cap?'Найдено спавнов CT '+cap.ct+' / T '+cap.t+'. Оценка до '+cap.total+' участников; не гарантия режима.':'Лимит слотов сервера: 32. Фактическое число спавнов карты ещё не измерено.');
+ $('mapHint').textContent=(selected?.dataset.available==='no'?'Карта не найдена в обычной папке CS2 или Workshop. Открой мастерскую, подпишись и обнови список. ':selected?.dataset.source==='workshop'?(selected.dataset.available==='yes'?'Карта Workshop найдена. ':'Наличие VPK не подтверждено; Steam загрузит карту по ID. '):selectedMap.startsWith('ar_')?'Гонка вооружений: совместимость Kokk/FENIX ещё проверяется. ':'')+(cap?'Найдено спавнов CT '+cap.ct+' / T '+cap.t+'. Оценка до '+cap.total+' участников; не гарантия режима.':'Лимит слотов сервера: 32. Фактическое число спавнов карты ещё не измерено.');
  $('mapWorkshop').disabled=busy||!selected;
  const q=$('mapSearch').value.trim().toLowerCase(),kind=$('mapFilter').value;
  const team=$('mapTeamFilter').value,time=$('mapTimeFilter').value;
@@ -28,7 +28,7 @@ function updateMap(){
   b.hidden=!match;if(match)count++;
  }
  $('mapCount').textContent='Показано: '+count+' из '+cards().length+(inventory.known?' · установлено: '+inventory.ids.length:'');
- $('play').disabled=busy||!lastStatus.game||!lastStatus.installed||selected?.dataset.available==='no'||profileDirty;const nightReady=inventory.workshop?.de_dust2_night==='3447707473';$('playSiege').disabled=busy||!lastStatus.game||!lastStatus.installed||!nightReady;$('siegeMapState').textContent=nightReady?'DUST II NIGHT найдена. Запуск миссии автоматически.':'DUST II NIGHT не найдена: проверь подписку Workshop и обнови список карт.';if(trainingInit)trainingHint();
+ $('play').disabled=busy||!lastStatus.game||!lastStatus.installed||selected?.dataset.available==='no'||profileDirty;const nightReady=inventory.workshop?.de_dust2_night==='3447707473';$('playSiege').disabled=busy||!lastStatus.game||!lastStatus.installed;$('siegeMapState').textContent=nightReady?'DUST II NIGHT найдена. Запуск миссии автоматически.':'DUST II NIGHT: запуск через Steam по Workshop ID 3447707473. Если нужно, Steam догрузит карту.';if(trainingInit)trainingHint();
 }
 let lastStatus={};
 function renderLan(s){
@@ -44,7 +44,7 @@ function renderLan(s){
 function renderMaps(s){
  lastStatus=s;inventory=s.mapInventory||{known:false,ids:[]};
  for(const id of inventory.ids){if(cards().some(b=>b.dataset.map===id))continue;const b=document.createElement('button');b.type='button';b.className='map-card';b.dataset.map=id;const span=document.createElement('span');span.textContent=id.slice(3).replaceAll('_',' ');b.append(span);$('mapCards').append(b);}
- for(const b of cards()){b.dataset.available=(b.dataset.map==='de_dust2_night'?inventory.workshop?.de_dust2_night==='3447707473':inventory.ids.includes(b.dataset.map))?'yes':b.dataset.map==='de_dust2_night'||inventory.known?'no':'unknown';b.dataset.source=inventory.workshop?.[b.dataset.map]?'workshop':'local';decorateMap(b,s.mapInfo?.[b.dataset.map]);}
+ for(const b of cards()){b.dataset.available=(b.dataset.map==='de_dust2_night'?inventory.workshop?.de_dust2_night==='3447707473':inventory.ids.includes(b.dataset.map))?'yes':b.dataset.map==='de_dust2_night'?'unknown':inventory.known?'no':'unknown';b.dataset.source=b.dataset.map==='de_dust2_night'||inventory.workshop?.[b.dataset.map]?'workshop':'local';decorateMap(b,s.mapInfo?.[b.dataset.map]);}
  $('installedOnly').disabled=!inventory.known;
  if(firstMapScan){$('installedOnly').checked=false;if(inventory.known&&!inventory.ids.includes(selectedMap)&&inventory.ids.length)selectedMap=inventory.ids[0];firstMapScan=false;}
  updateMap();
