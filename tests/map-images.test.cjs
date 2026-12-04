@@ -26,3 +26,5 @@ test('all catalog map cards reference packaged image formats',()=>{
   assert.ok(pkg.build.files.includes('maps/*.'+ext));
  }
 });
+
+test('night card has packaged Workshop cover and credits',()=>{const html=fs.readFileSync('index.html','utf8');const {nightPreviewURL}=require('../scripts/fetch-map-images.cjs');assert.ok(html.includes('maps/de_dust2_night.jpg'));assert.match(html,/MR\.MATTHEW × DaT/);assert.match(nightPreviewURL,/^https:\/\/images\.steamusercontent\.com\/ugc\//);});
