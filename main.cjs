@@ -148,6 +148,7 @@ async function play(map='de_dust2',requested='solo',settings=null,wheels='kokk',
  if(!game||!current())throw Error('Сначала установи сборку через лаунчер.');
  if(await pack.metamodStatus(game)!=='ok')throw Error('MetaMod не подключён в gameinfo.gi. Steam мог сбросить файл. Восстанови сборку в лаунчере перед тренировкой.');
  const {mode,workshopId}=await mapCatalog.validateMap(game,map,steam);
+ if(siege&&workshopId!==siegeLaunch.WORKSHOP_ID)throw Error('Для Zombie Siege нужна DUST II NIGHT из Workshop (3447707473).');
  if(!steam)throw Error('Steam не найден.');
  await assertClosed();
  if(practiceWatch)practiceWatch.abort();
@@ -164,7 +165,7 @@ async function play(map='de_dust2',requested='solo',settings=null,wheels='kokk',
  await setSessionMarker(game,sessionMode,password);
  if(shared)lanSession={game,password,mode:sessionMode,confirmed:false,expires:Date.now()+12*60*60*1000};
  const watch=new AbortController();practiceWatch=watch;const since=Date.now();
- const child=spawn(path.join(steam,'steam.exe'),['-applaunch','730','-insecure','-maxplayers_override','32','+sv_lan',sessionMode==='internet'?'0':'1',...(shared?['-port',String(LAN_PORT),'+sv_password',password]:[]),'+game_type',mode[0],'+game_mode',mode[1],...(workshopId?['+host_workshop_map',workshopId]:['+map',map]),'+sv_cheats','1','+exec_async',cfg,...wheel.args],{detached:true,stdio:'ignore'});
+ const child=spawn(path.join(steam,'steam.exe'),['-applaunch','730','-insecure','-maxplayers_override','32','+sv_lan',sessionMode==='internet'?'0':'1',...(shared?['-port',String(LAN_PORT),'+sv_password',password]:[]),'+game_type',mode[0],'+game_mode',mode[1],...(workshopId?[sessionMode==='solo'&&workshopId===siegeLaunch.WORKSHOP_ID?'+map_workshop':'+host_workshop_map',workshopId]:['+map',map]),'+sv_cheats','1','+exec_async',cfg,...wheel.args],{detached:true,stdio:'ignore'});
  try{await new Promise((resolve,reject)=>{child.once('spawn',resolve);child.once('error',reject)});}catch(e){lanSession=null;await setSessionMarker(game,'solo',null).catch(()=>{});throw e;}child.unref();
  const isRunning=async()=>{const r=await exec('tasklist.exe',['/FI','IMAGENAME eq cs2.exe','/FO','CSV','/NH'],{windowsHide:true});return /"cs2\.exe"/i.test(r.stdout);};
  practice.activate({game,map,workshopId,since,progress,signal:watch.signal,isRunning,sessionMode,settings,siege,profile:!siege&&store.profileEnabled===true?storedProfile():null,onConfirmed:()=>{if(shared&&lanSession?.game===game&&!watch.signal.aborted){lanSession.confirmed=true;if(win&&!win.isDestroyed())win.webContents.send('pack-status');}}}).catch(e=>progress('ИИ: не подтверждён. '+e.message));
