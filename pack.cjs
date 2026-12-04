@@ -84,8 +84,115 @@ async function restore(game,backup,state,verify=true){
  for(const x of state.files){const rel=x.rel==='gameinfo.gi'?x.rel:safePath(x.rel);const target=await assertPlain(game,rel);const s=await statMaybe(target);if(verify&&(!s||await fileHash(target)!==x.sha))throw Error('Файл изменён после установки: '+rel);if(x.existed&&!await statMaybe(path.join(backup,rel)))throw Error('Нет резервной копии: '+rel)}
  for(const x of [...state.files].reverse()){const target=await assertPlain(game,x.rel);if(x.existed)await atomicWrite(target,await fs.readFile(path.join(backup,x.rel)));else await fs.rm(target,{force:true})}
 }
+// Built-in initial map profiles; never overwrite local editor data.
+const SIEGE_DIR='addons/counterstrikesharp/plugins/KokkBridge/';
+const SIEGE_DEFAULTS={
+ "kokk_siege_dust2.json": [
+  {
+   "X": 1422.3762,
+   "Y": 939.1526,
+   "Z": -8.29029
+  },
+  {
+   "X": -690.53235,
+   "Y": 2338.0864,
+   "Z": -111.067245
+  },
+  {
+   "X": -1964.1403,
+   "Y": 2213.4707,
+   "Z": -1.3652992
+  },
+  {
+   "X": -1716.6469,
+   "Y": 330.02155,
+   "Z": 0.21283579
+  },
+  {
+   "X": 475.27805,
+   "Y": -171.38437,
+   "Z": -4.195441
+  },
+  {
+   "X": 351.17953,
+   "Y": 1487.79,
+   "Z": 1.3344264
+  },
+  {
+   "X": 529.5673,
+   "Y": 2415.046,
+   "Z": 127.09935
+  }
+ ],
+ "kokk_siege_dust2_spawns.json": [
+  {
+   "X": 1552.0526,
+   "Y": 2861.69,
+   "Z": 126.108086
+  },
+  {
+   "X": 1471.2351,
+   "Y": 3042.1936,
+   "Z": 120.88273
+  },
+  {
+   "X": 1319.2303,
+   "Y": 3050.3818,
+   "Z": 129.03125
+  },
+  {
+   "X": 1176.5452,
+   "Y": 3059.567,
+   "Z": 129.06062
+  },
+  {
+   "X": 1051.2078,
+   "Y": 2996.2864,
+   "Z": 129.36613
+  },
+  {
+   "X": 1075.025,
+   "Y": 2823.848,
+   "Z": 127.03125
+  },
+  {
+   "X": 1246.4706,
+   "Y": 2865.2551,
+   "Z": 127.20445
+  },
+  {
+   "X": 1375.3428,
+   "Y": 2776.1733,
+   "Z": 110.642624
+  },
+  {
+   "X": 1092.0397,
+   "Y": 2658.153,
+   "Z": 95.541725
+  },
+  {
+   "X": 1342.3285,
+   "Y": 2547.091,
+   "Z": 75.812546
+  }
+ ]
+};
+function isSiegeProfile(rel){return /^addons\/counterstrikesharp\/plugins\/kokkbridge\/kokk_siege_[a-z0-9_.-]+\.json$/i.test(rel)}
 async function install(game,stage,records,backup,release,progress){
- const changes=[];for(const x of records){const target=await assertPlain(game,x.rel);const s=await statMaybe(target);if(s&&await fileHash(target)===x.sha)continue;changes.push({...x,existed:!!s})}
+ const incoming=[...records];
+ const declared=new Set(incoming.map(x=>x.rel.toLowerCase()));
+ for(const [name,points] of Object.entries(SIEGE_DEFAULTS)){
+  const rel=safePath(SIEGE_DIR+name);
+  if(declared.has(rel.toLowerCase()))continue;
+  const target=await assertPlain(game,rel);
+  if(await statMaybe(target))continue;
+  const data=Buffer.from(JSON.stringify(points),'utf8');
+  const dest=await assertPlain(stage,rel);
+  await fs.mkdir(path.dirname(dest),{recursive:true});
+  await fs.writeFile(dest,data,{flag:'wx'});
+  incoming.push({rel,sha:hash(data)});
+ }
+ const changes=[];for(const x of incoming){const target=await assertPlain(game,x.rel);const s=await statMaybe(target);if(s&&isSiegeProfile(x.rel))continue;if(s&&await fileHash(target)===x.sha)continue;changes.push({...x,existed:!!s})}
  const patch=await patchGameInfo(game);if(patch){await fs.writeFile(path.join(stage,'gameinfo.gi'),patch);changes.push({rel:'gameinfo.gi',sha:hash(patch),existed:true})}
  await fs.mkdir(backup,{recursive:true});const state={game,tag:release.tag,files:changes};
  for(const x of changes){if(!x.existed)continue;const dest=path.join(backup,x.rel);await fs.mkdir(path.dirname(dest),{recursive:true});await fs.copyFile(path.join(game,x.rel),dest)}
