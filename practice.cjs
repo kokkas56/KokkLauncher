@@ -12,7 +12,7 @@ function ready(lines,map,sessionMode=false,workshopId=null){
  const ticks=lines.filter(l=>l.includes(' tick: '));
  const t=ticks.at(-1)||'';
  const starts=lines.filter(l=>l.includes(' map started: '));
- if(starts.length){const actual=starts.at(-1).split(' map started: ').at(-1).replaceAll('\\','/');if(actual!==map&&(!workshopId||actual!=='workshop/'+workshopId+'/'+map))return false;}else if(workshopId)return false;
+ if(starts.length){const actual=starts.at(-1).split(' map started: ').at(-1).replaceAll('\\','/');if(map===siegeLaunch.MAP&&workshopId===siegeLaunch.WORKSHOP_ID){if(!siegeLaunch.matchesMap(actual))return false;}else if(actual!==map&&(!workshopId||actual!=='workshop/'+workshopId+'/'+map))return false;}else if(workshopId)return false;
  if(!starts.length&&!lines.some(l=>l.includes(' load entered;')))return false;
  return sessions.readyMode(t,sessionMode)&&/\bcheats=True\b/.test(t)&&/\bnativeAI=True\b/.test(t)&&/\bcontrolling=0\b/.test(t)&&/\bgate=True\b/.test(t)&&/\bnav=True\b/.test(t);
 }
@@ -57,7 +57,7 @@ async function confirmSiege({log,request,progress,signal,isRunning}){
    if(!await isRunning())return false;
    await delay(1000);
   }
-  if(!signal.aborted)progress('ИИ: Zombie Siege не подтверждён. Нужен Smart Bots 2.2.2+. Проверь kokk_runtime.log.');
+  if(!signal.aborted)progress('ИИ: Zombie Siege не подтверждён. Нужен Smart Bots 2.4.12+. Проверь kokk_runtime.log.');
   return false;
  }catch(e){if(!signal.aborted)progress('ИИ: Zombie Siege не подтверждён — '+e.message);return false;}
  finally{if(owned){try{const s=await fs.lstat(request);if(s.isFile()&&!s.isSymbolicLink()&&s.mtimeMs>=sent-5&&s.mtimeMs<=sent+2000&&(await fs.readFile(request,'utf8')).trim()===p.text)await fs.unlink(request);}catch{}}}
@@ -78,7 +78,7 @@ async function activate({game,map,workshopId=null,since,progress,signal,isRunnin
     if(signal.aborted)return;
     const confirmed=await recent(log,since);
     if(!ready(confirmed,map,sessionMode,workshopId)||!await isRunning())continue;
-    if(siege&&!siegeLaunch.supported(confirmed)){progress('ИИ: для Zombie Siege обнови серверный мод до 2.2.2+; осада не запущена.');return;}
+    if(siege&&!siegeLaunch.supported(confirmed)){progress('ИИ: для Zombie Siege обнови серверный мод до 2.4.12+; осада не запущена.');return;}
     requestAt=Date.now();
     try{await fs.writeFile(request,requestText,{flag:'wx'});owned=true;}catch(e){if(e.code==='EEXIST'){progress('ИИ: уже есть локальный запрос. Проверь css_kokk_status.');return;}throw e;}
     progress('ИИ: запрос полного пресета отправлен…');
