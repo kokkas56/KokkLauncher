@@ -1,7 +1,7 @@
 const fs=require('node:fs/promises');
 const path=require('node:path');
-const catalog=new Map([["de_dust2","Dust II"],["de_mirage","Mirage"],["de_inferno","Inferno"],["de_nuke","Nuke"],["de_ancient","Ancient"],["de_anubis","Anubis"],["de_overpass","Overpass"],["cs_office","Office"],["cs_italy","Italy"],["de_train","Train"],["de_vertigo","Vertigo"],["de_cache","Cache"],["de_poseidon","Poseidon"],["ar_baggage","Baggage"],["ar_pool_day","Pool Day"],["ar_shoots","Shoots"],["cs_agency","Agency"],["cs_alpine","Alpine"],["de_basalt","Basalt"],["de_edin","Edin"],["de_grail","Grail"],["de_jura","Jura"],["de_dogtown","Dogtown"],["de_mills","Mills"],["de_thera","Thera"],["ar_shoots_night","Shoots Night"],["de_ancient_night","Ancient Night"],["de_cbble","Cobblestone"],["de_debris","Debris"],["de_eldorado","El Dorado"]]);
-const workshopItems=Object.freeze({de_cache:'3437809122',de_poseidon:'3522144043',de_debris:'3539217452',de_eldorado:'3408790618',de_grail:'3246527710',de_jura:'3261289969',de_dogtown:'3414036782',cs_alpine:'3221491619'});
+const catalog=new Map([["de_dust2","Dust II"],["de_dust2_night","DUST II NIGHT"],["de_mirage","Mirage"],["de_inferno","Inferno"],["de_nuke","Nuke"],["de_ancient","Ancient"],["de_anubis","Anubis"],["de_overpass","Overpass"],["cs_office","Office"],["cs_italy","Italy"],["de_train","Train"],["de_vertigo","Vertigo"],["de_cache","Cache"],["de_poseidon","Poseidon"],["ar_baggage","Baggage"],["ar_pool_day","Pool Day"],["ar_shoots","Shoots"],["cs_agency","Agency"],["cs_alpine","Alpine"],["de_basalt","Basalt"],["de_edin","Edin"],["de_grail","Grail"],["de_jura","Jura"],["de_dogtown","Dogtown"],["de_mills","Mills"],["de_thera","Thera"],["ar_shoots_night","Shoots Night"],["de_ancient_night","Ancient Night"],["de_cbble","Cobblestone"],["de_debris","Debris"],["de_eldorado","El Dorado"]]);
+const workshopItems=Object.freeze({de_dust2_night:'3447707473',de_cache:'3437809122',de_poseidon:'3522144043',de_debris:'3539217452',de_eldorado:'3408790618',de_grail:'3246527710',de_jura:'3261289969',de_dogtown:'3414036782',cs_alpine:'3221491619'});
 function workshopURL(id){
  if(!validId(id))throw Error('Некорректная карта');
  if(workshopItems[id])return 'https://steamcommunity.com/sharedfiles/filedetails/?id='+workshopItems[id];
@@ -41,10 +41,10 @@ async function installedMaps(game,steam=''){
    if(!all.length)continue;
    const names=[...new Set(all.map(fileMap).filter(validId))];
    const ids=known?[known]:names.length===1?names:[];
-   for(const id of ids){const prev=found.get(id);if(prev&&prev!==item.name){ambiguous.add(id);continue;}found.set(id,item.name);}
+   for(const id of ids){if(id==='de_dust2_night'&&item.name!==workshopItems.de_dust2_night)continue;const prev=found.get(id);if(prev&&prev!==item.name){ambiguous.add(id);continue;}found.set(id,item.name);}
   }
  }
- const workshop=Object.fromEntries([...found].filter(([id])=>!ambiguous.has(id)&&!local.includes(id)));
+ const workshop=Object.fromEntries([...found].filter(([id])=>!ambiguous.has(id)&&(id==='de_dust2_night'||!local.includes(id))));
  return {known:local.includes('de_dust2')||local.includes('de_mirage'),ids:[...new Set([...local,...Object.keys(workshop)])].sort(),local,workshop};
 }
 async function mapCapacity(game,id,workshopId=null){
@@ -78,6 +78,7 @@ function modeFor(id){return mapInfo(id).mode==='wingman'?['0','2']:id.startsWith
 async function validateMap(game,id,steam=''){
  if(!validId(id))throw Error('Недопустимое название карты');
  const inv=await installedMaps(game,steam);
+ if(id==='de_dust2_night'&&inv.workshop[id]!==workshopItems[id])throw Error('DUST II NIGHT (Workshop 3447707473) не найдена. Проверь подписку и обнови список карт.');
  if(!catalog.has(id)&&!inv.ids.includes(id))throw Error('Карта не найдена в локальных файлах');
  if(inv.known&&!inv.ids.includes(id))throw Error('Карта не найдена в установленной CS2: '+id);
  return {mode:modeFor(id),name:mapName(id),workshopId:inv.workshop[id]||null};
