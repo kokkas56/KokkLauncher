@@ -168,7 +168,7 @@ async function play(map='de_dust2',requested='solo',settings=null,wheels='kokk',
  try{await new Promise((resolve,reject)=>{child.once('spawn',resolve);child.once('error',reject)});}catch(e){lanSession=null;await setSessionMarker(game,'solo',null).catch(()=>{});throw e;}child.unref();
  const isRunning=async()=>{const r=await exec('tasklist.exe',['/FI','IMAGENAME eq cs2.exe','/FO','CSV','/NH'],{windowsHide:true});return /"cs2\.exe"/i.test(r.stdout);};
  practice.activate({game,map,workshopId,since,progress,signal:watch.signal,isRunning,sessionMode,settings,siege,profile:!siege&&store.profileEnabled===true?storedProfile():null,onConfirmed:()=>{if(shared&&lanSession?.game===game&&!watch.signal.aborted){lanSession.confirmed=true;if(win&&!win.isDestroyed())win.webContents.send('pack-status');}}}).catch(e=>progress('ИИ: не подтверждён. '+e.message));
- return {message:(siege?'Zombie Siege · выбери CT. ':'')+(shared?'Приватная '+(sessionMode==='internet'?'интернет':'LAN')+'-сессия ':'Локальная карта ')+map+' — ожидаем подтверждения FENIX и Kokk.'+wheel.note};
+ return {message:(siege?'Zombie Siege · ожидаем назначения CT и запуска осады. ':'')+(shared?'Приватная '+(sessionMode==='internet'?'интернет':'LAN')+'-сессия ':'Локальная карта ')+map+' — ожидаем подтверждения FENIX и Kokk.'+wheel.note};
 }
 
 const PACK_REPO='kokkas56/KokkFenix-pack';
