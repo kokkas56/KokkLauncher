@@ -4,12 +4,12 @@ function cards(){return [...document.querySelectorAll('[data-map]')];}
 function updateMap(){
  const selected=cards().find(b=>b.dataset.map===selectedMap);
  $('selectedName').textContent=selected?.querySelector('span')?.textContent||selectedMap;
- $('mapHint').textContent=selected?.dataset.available==='no'?'Карта не найдена в локальных файлах CS2. Установи её или выбери другую.':selectedMap.startsWith('ar_')?'Гонка вооружений: совместимость всех функций Kokk/FENIX ещё проверяется.':inventory.known?'':'Наличие карт проверяется игрой.';
+ $('mapHint').textContent=selected?.dataset.available==='no'?'Карта не найдена в локальных файлах CS2. Установи её или выбери другую.':selectedMap==='workshop_3447707473'?'Steam Workshop · ночная Dust II':selectedMap.startsWith('ar_')?'Гонка вооружений: совместимость всех функций Kokk/FENIX ещё проверяется.':inventory.known?'':'Наличие карт проверяется игрой.';
  const q=$('mapSearch').value.trim().toLowerCase(),kind=$('mapFilter').value;
  let count=0;
  for(const b of cards()){
   b.setAttribute('aria-pressed',String(b.dataset.map===selectedMap));
-  const match=(!q||(b.dataset.map+' '+b.textContent).toLowerCase().includes(q))&&(kind==='all'||b.dataset.map.startsWith(kind+'_'))&&(!$('installedOnly').checked||b.dataset.available==='yes');
+  const match=(!q||(b.dataset.map+' '+b.textContent).toLowerCase().includes(q))&&(kind==='all'||b.dataset.map.startsWith(kind+'_')||(kind==='de'&&b.dataset.map==='workshop_3447707473'))&&(!$('installedOnly').checked||b.dataset.available==='yes');
   b.hidden=!match;if(match)count++;
  }
  $('mapCount').textContent='Показано: '+count+' из '+cards().length+(inventory.known?' · установлено: '+inventory.ids.length:'');
@@ -18,7 +18,7 @@ function updateMap(){
 let lastStatus={};
 function renderMaps(s){
  lastStatus=s;inventory=s.mapInventory||{known:false,ids:[]};
- for(const id of inventory.ids){if(cards().some(b=>b.dataset.map===id))continue;const b=document.createElement('button');b.type='button';b.className='map-card';b.dataset.map=id;const span=document.createElement('span');span.textContent=id.slice(3).replaceAll('_',' ');b.append(span);$('mapCards').append(b);}
+ for(const id of inventory.ids){if(cards().some(b=>b.dataset.map===id))continue;const b=document.createElement('button');b.type='button';b.className='map-card';b.dataset.map=id;const span=document.createElement('span');span.textContent=inventory.workshopMaps?.[id]?.name||id.slice(3).replaceAll('_',' ');b.append(span);$('mapCards').append(b);}
  for(const b of cards())b.dataset.available=inventory.ids.includes(b.dataset.map)?'yes':inventory.known?'no':'unknown';
  $('installedOnly').disabled=!inventory.known;
  if(firstMapScan){$('installedOnly').checked=inventory.known;firstMapScan=false;}
