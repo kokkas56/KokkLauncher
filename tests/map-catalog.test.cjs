@@ -39,9 +39,17 @@ test('measured map capacity is capped by launcher slots, stale data is rejected'
 test('Dust II Night uses the exact Workshop ID even with generic filename and daylight map',async t=>{
  const root=await fs.mkdtemp(path.join(os.tmpdir(),'night-workshop-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));
  const game=path.join(root,'steamapps','common','CS2','game','csgo');await fs.mkdir(path.join(game,'maps'),{recursive:true});await fs.writeFile(path.join(game,'maps','de_dust2.vpk'),'');
- await assert.rejects(m.validateMap(game,'de_dust2_night'),/не найдена/);
+ assert.equal((await m.validateMap(game,'de_dust2_night')).workshopId,'3447707473');assert.equal((await m.installedMaps(game)).workshop.de_dust2_night,undefined);
  const dir=path.join(root,'steamapps','workshop','content','730','3447707473');await fs.mkdir(dir,{recursive:true});await fs.writeFile(path.join(dir,'3447707473.vpk'),'map');
  const other=path.join(root,'steamapps','workshop','content','730','123456789');await fs.mkdir(other,{recursive:true});await fs.writeFile(path.join(other,'de_dust2_night.vpk'),'other');
  const inv=await m.installedMaps(game);assert.equal(inv.workshop.de_dust2_night,'3447707473');assert.ok(inv.ids.includes('de_dust2'));
  assert.equal((await m.validateMap(game,'de_dust2_night')).workshopId,'3447707473');assert.equal((await m.validateMap(game,'de_dust2')).workshopId,null);assert.equal(m.mapName('de_dust2_night'),'DUST II NIGHT');assert.equal(m.mapInfo('de_dust2_night').night,true);
+});
+
+test('night package detection supports nested and split VPK storage, not merely an empty directory',async t=>{
+ const root=await fs.mkdtemp(path.join(os.tmpdir(),'night-nested-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));
+ const game=path.join(root,'steamapps','common','CS2','game','csgo');await fs.mkdir(path.join(game,'maps'),{recursive:true});
+ const dir=path.join(root,'steamapps','workshop','content','730','3447707473','content','maps');await fs.mkdir(dir,{recursive:true});
+ assert.equal((await m.installedMaps(game)).workshop.de_dust2_night,undefined);
+ await fs.writeFile(path.join(dir,'dust2_dir.vpk'),'map');assert.equal((await m.installedMaps(game)).workshop.de_dust2_night,'3447707473');
 });
