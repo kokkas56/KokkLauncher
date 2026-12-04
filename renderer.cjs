@@ -28,7 +28,7 @@ function updateMap(){
   b.hidden=!match;if(match)count++;
  }
  $('mapCount').textContent='Показано: '+count+' из '+cards().length+(inventory.known?' · установлено: '+inventory.ids.length:'');
- $('play').disabled=busy||!lastStatus.game||!lastStatus.installed||selected?.dataset.available==='no'||profileDirty;const dust=cards().find(b=>b.dataset.map==='de_dust2');$('playSiege').disabled=busy||!lastStatus.game||!lastStatus.installed||dust?.dataset.available==='no';if(trainingInit)trainingHint();
+ $('play').disabled=busy||!lastStatus.game||!lastStatus.installed||selected?.dataset.available==='no'||profileDirty;const nightReady=inventory.workshop?.de_dust2_night==='3447707473';$('playSiege').disabled=busy||!lastStatus.game||!lastStatus.installed||!nightReady;$('siegeMapState').textContent=nightReady?'DUST II NIGHT найдена. Запуск миссии автоматически.':'DUST II NIGHT не найдена: проверь подписку Workshop и обнови список карт.';if(trainingInit)trainingHint();
 }
 let lastStatus={};
 function renderLan(s){
@@ -44,7 +44,7 @@ function renderLan(s){
 function renderMaps(s){
  lastStatus=s;inventory=s.mapInventory||{known:false,ids:[]};
  for(const id of inventory.ids){if(cards().some(b=>b.dataset.map===id))continue;const b=document.createElement('button');b.type='button';b.className='map-card';b.dataset.map=id;const span=document.createElement('span');span.textContent=id.slice(3).replaceAll('_',' ');b.append(span);$('mapCards').append(b);}
- for(const b of cards()){b.dataset.available=inventory.ids.includes(b.dataset.map)?'yes':inventory.known?'no':'unknown';b.dataset.source=inventory.workshop?.[b.dataset.map]?'workshop':'local';decorateMap(b,s.mapInfo?.[b.dataset.map]);}
+ for(const b of cards()){b.dataset.available=(b.dataset.map==='de_dust2_night'?inventory.workshop?.de_dust2_night==='3447707473':inventory.ids.includes(b.dataset.map))?'yes':b.dataset.map==='de_dust2_night'||inventory.known?'no':'unknown';b.dataset.source=inventory.workshop?.[b.dataset.map]?'workshop':'local';decorateMap(b,s.mapInfo?.[b.dataset.map]);}
  $('installedOnly').disabled=!inventory.known;
  if(firstMapScan){$('installedOnly').checked=false;if(inventory.known&&!inventory.ids.includes(selectedMap)&&inventory.ids.length)selectedMap=inventory.ids[0];firstMapScan=false;}
  updateMap();
