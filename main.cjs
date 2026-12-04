@@ -143,12 +143,12 @@ async function rollback(){
 function storedProfile(){try{return aiProfile.validate(store.aiProfile)}catch{return {...aiProfile.presets.active}}}
 async function saveProfile(profile,use){if(typeof use!=='boolean')throw Error('Некорректный режим профиля');const p=aiProfile.validate(profile);const old=store.aiProfile,oldUse=store.profileEnabled;store.aiProfile=p;store.profileEnabled=use;try{await save()}catch(e){store.aiProfile=old;store.profileEnabled=oldUse;throw e}return {message:'Профиль сохранён. Применяется при следующем запуске тренировки.'};}
 async function play(map='de_dust2',requested='solo',settings=null,wheels='kokk',siege=false){
- if(siege){map=siegeLaunch.MAP;settings=siegeLaunch.settings;}
+ if(typeof siege!=='boolean')throw Error('Некорректный режим');
+ if(siege){if(!mapCatalog.siegeMap(map))throw Error('Для осады доступны только две Dust II.');settings=null;}
  const sessionMode=sessions.mode(requested),shared=sessionMode!=='solo';
  if(!game||!current())throw Error('Сначала установи сборку через лаунчер.');
  if(await pack.metamodStatus(game)!=='ok')throw Error('MetaMod не подключён в gameinfo.gi. Steam мог сбросить файл. Восстанови сборку в лаунчере перед тренировкой.');
- const {mode,workshopId}=await mapCatalog.validateMap(game,map,steam);
- if(siege&&workshopId!==siegeLaunch.WORKSHOP_ID)throw Error('Для Zombie Siege нужна DUST II NIGHT из Workshop (3447707473).');
+ const {mode,workshopId,internalName}=await mapCatalog.validateMap(game,map,steam);
  if(!steam)throw Error('Steam не найден.');
  await assertClosed();
  if(practiceWatch)practiceWatch.abort();
@@ -165,11 +165,11 @@ async function play(map='de_dust2',requested='solo',settings=null,wheels='kokk',
  await setSessionMarker(game,sessionMode,password);
  if(shared)lanSession={game,password,mode:sessionMode,confirmed:false,expires:Date.now()+12*60*60*1000};
  const watch=new AbortController();practiceWatch=watch;const since=Date.now();
- const child=spawn(path.join(steam,'steam.exe'),['-applaunch','730','-insecure','-maxplayers_override','32','+sv_lan',sessionMode==='internet'?'0':'1',...(shared?['-port',String(LAN_PORT),'+sv_password',password]:[]),'+game_type',mode[0],'+game_mode',mode[1],...(workshopId?[sessionMode==='solo'&&workshopId===siegeLaunch.WORKSHOP_ID?'+map_workshop':'+host_workshop_map',workshopId]:['+map',map]),'+sv_cheats','1','+exec_async',cfg,...wheel.args],{detached:true,stdio:'ignore'});
+ const child=spawn(path.join(steam,'steam.exe'),['-applaunch','730','-insecure','-maxplayers_override','32','+sv_lan',sessionMode==='internet'?'0':'1',...(shared?['-port',String(LAN_PORT),'+sv_password',password]:[]),'+game_type',mode[0],'+game_mode',mode[1],'+sv_cheats','1',...mapCatalog.launchArgs(map,workshopId,internalName,shared),...(siege?[]:['+exec_async',cfg]),...wheel.args],{detached:true,stdio:'ignore'});
  try{await new Promise((resolve,reject)=>{child.once('spawn',resolve);child.once('error',reject)});}catch(e){lanSession=null;await setSessionMarker(game,'solo',null).catch(()=>{});throw e;}child.unref();
  const isRunning=async()=>{const r=await exec('tasklist.exe',['/FI','IMAGENAME eq cs2.exe','/FO','CSV','/NH'],{windowsHide:true});return /"cs2\.exe"/i.test(r.stdout);};
- practice.activate({game,map,workshopId,since,progress,signal:watch.signal,isRunning,sessionMode,settings,siege,profile:!siege&&store.profileEnabled===true?storedProfile():null,onConfirmed:()=>{if(shared&&lanSession?.game===game&&!watch.signal.aborted){lanSession.confirmed=true;if(win&&!win.isDestroyed())win.webContents.send('pack-status');}}}).catch(e=>progress('ИИ: не подтверждён. '+e.message));
- return {message:(siege?'Zombie Siege · ожидаем назначения CT и запуска осады. ':'')+(shared?'Приватная '+(sessionMode==='internet'?'интернет':'LAN')+'-сессия ':'Локальная карта ')+map+' — ожидаем подтверждения FENIX и Kokk.'+wheel.note};
+ practice.activate({game,map,workshopId,internalName,since,progress,signal:watch.signal,isRunning,sessionMode,settings,siege:false,manualSiege:siege,profile:!siege&&store.profileEnabled===true?storedProfile():null,onConfirmed:()=>{if(shared&&lanSession?.game===game&&!watch.signal.aborted){lanSession.confirmed=true;if(win&&!win.isDestroyed())win.webContents.send('pack-status');}}}).catch(e=>progress('ИИ: не подтверждён. '+e.message));
+ return {message:(siege?'Zombie Siege · после загрузки введи css_kokk_siege start. ':'')+(shared?'Приватная '+(sessionMode==='internet'?'интернет':'LAN')+'-сессия ':'Локальная карта ')+map+' — ожидаем подтверждения FENIX и Kokk.'+wheel.note};
 }
 
 const PACK_REPO='kokkas56/KokkFenix-pack';
@@ -239,8 +239,7 @@ app.whenReady().then(async()=>{
  bind('audit',()=>exclusive(auditInstall));
  bind('repair',()=>exclusive(repairInstall));
  bind('diagnose',()=>exclusive(diagnose));
- bind('play',(map,privateLan,settings,wheels)=>exclusive(()=>play(map,privateLan,settings,wheels)));
- bind('play-siege',(session,wheels)=>exclusive(()=>play(siegeLaunch.MAP,session,siegeLaunch.settings,wheels,true)));
+ bind('play',(map,privateLan,settings,wheels,siege=false)=>exclusive(()=>play(map,privateLan,settings,wheels,siege)));
  bind('training-reverse',p=>training.reverse(p));
  bind('open-workshop',async id=>{await shell.openExternal(mapCatalog.workshopURL(id));return {message:'В Steam Workshop нажми «Подписаться». После загрузки нажми «Обновить список карт».'};});
  bind('save-profile',(profile,use)=>exclusive(()=>saveProfile(profile,use)));
