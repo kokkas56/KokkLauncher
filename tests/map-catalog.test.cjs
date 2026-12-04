@@ -1,7 +1,7 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs/promises'),path=require('node:path'),os=require('node:os');
 const m=require('../map-catalog.cjs');
-test('catalog contains 30 maps with proper mode and safe ids',()=>{
- assert.equal(m.catalog.size,30);
+test('catalog contains 31 maps with proper mode and safe ids',()=>{
+ assert.equal(m.catalog.size,31);
  assert.deepEqual(m.modeFor('ar_pool_day'),['1','0']);
  assert.deepEqual(m.modeFor('cs_office'),['0','1']);
  assert.deepEqual(m.modeFor('de_debris'),['0','2']);
@@ -34,4 +34,14 @@ test('measured map capacity is capped by launcher slots, stale data is rejected'
  const at=new Date(Date.now()+1000).toISOString(),f=path.join(dir,'de_dust2.json');await fs.writeFile(f,JSON.stringify({map:'de_dust2',ct:15,t:20,at}));
  assert.deepEqual(await m.mapCapacity(root,'de_dust2'),{ct:15,t:20,total:32,at});
  await fs.writeFile(f,JSON.stringify({map:'de_dust2',ct:15,t:20,at:'2020-01-01T00:00:00Z'}));assert.equal(await m.mapCapacity(root,'de_dust2'),null);
+});
+
+test('Dust II Night uses the exact Workshop ID even with generic filename and daylight map',async t=>{
+ const root=await fs.mkdtemp(path.join(os.tmpdir(),'night-workshop-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));
+ const game=path.join(root,'steamapps','common','CS2','game','csgo');await fs.mkdir(path.join(game,'maps'),{recursive:true});await fs.writeFile(path.join(game,'maps','de_dust2.vpk'),'');
+ await assert.rejects(m.validateMap(game,'de_dust2_night'),/не найдена/);
+ const dir=path.join(root,'steamapps','workshop','content','730','3447707473');await fs.mkdir(dir,{recursive:true});await fs.writeFile(path.join(dir,'3447707473.vpk'),'map');
+ const other=path.join(root,'steamapps','workshop','content','730','123456789');await fs.mkdir(other,{recursive:true});await fs.writeFile(path.join(other,'de_dust2_night.vpk'),'other');
+ const inv=await m.installedMaps(game);assert.equal(inv.workshop.de_dust2_night,'3447707473');assert.ok(inv.ids.includes('de_dust2'));
+ assert.equal((await m.validateMap(game,'de_dust2_night')).workshopId,'3447707473');assert.equal((await m.validateMap(game,'de_dust2')).workshopId,null);assert.equal(m.mapName('de_dust2_night'),'DUST II NIGHT');assert.equal(m.mapInfo('de_dust2_night').night,true);
 });
