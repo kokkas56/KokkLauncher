@@ -33,6 +33,7 @@ function render(s){$('gameStatus').textContent=s.game?'Найдено ✓':'Не
 async function run(fn){if(busy)return;busy=true;for(const b of document.querySelectorAll('button'))b.disabled=true;try{const result=await fn();if(result&&result.message)$('log').textContent=result.message;}catch(e){$('log').textContent=e.message;}finally{busy=false;for(const b of document.querySelectorAll('button'))b.disabled=false;try{render(await window.kokk.status());}catch(e){$('log').textContent=e.message;}}}
 for(const id of ['choose','check','install','importPack','rollback','appUpdate'])$(id).onclick=()=>run(()=>window.kokk[id]());
 $('play').onclick=()=>run(()=>window.kokk.play(selectedMap));
+$('playSteam').onclick=()=>run(()=>window.kokk.playSteam());
 $('draft').onclick=()=>run(()=>window.kokk.draft($('releaseVersion').value,$('releaseNotes').value));
 $('publish').onclick=()=>run(()=>window.kokk.publish($('releaseVersion').value,$('reviewed').checked));
 $('reviewed').onchange=()=>{$('publish').disabled=busy||!$('reviewed').checked;};
