@@ -11,7 +11,7 @@ const practice=require('./practice.cjs');
 const mapCatalog=require('./map-catalog.cjs');
 let practiceWatch=null;
 const exec=promisify(execFile);
-let win,game='',steam='',latest=null,store={},busy=false,modSession=false,quitCleanup=false;
+let win,game='',steam='',latest=null,store={},busy=false,modSession=false,quitCleanup=false,startupNotice='';
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 const progress=m=>{if(win&&!win.isDestroyed())win.webContents.send('progress',m)};
 const stateFile=()=>path.join(app.getPath('userData'),'state.json');
@@ -140,6 +140,10 @@ async function developerPublish(version,reviewed){
 app.whenReady().then(async()=>{
  if(process.platform!=='win32'){dialog.showErrorBox('KokkLauncher','Требуется Windows x64.');app.quit();return}
  await load();steam=await steamRoot();game=await validGame(store.game)||await autoGame();
+ if(game){
+  try{await assertClosed();if(await pack.setMetaMod(game,false))startupNotice='После прошлого сбоя восстановлен обычный Steam-режим.';}
+  catch(e){startupNotice=/Закрой CS2/.test(e.message)?'CS2 уже запущена: после её закрытия нажми «Обычная игра через Steam», чтобы гарантированно отключить MetaMod.':'Не удалось проверить обычный Steam-режим: '+e.message;}
+ }
  win=new BrowserWindow({width:1060,height:760,minWidth:740,minHeight:600,backgroundColor:'#13171c',autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
  win.webContents.setWindowOpenHandler(()=>({action:'deny'}));win.webContents.on('will-navigate',e=>e.preventDefault());
  bind('status',status);
@@ -158,6 +162,7 @@ app.whenReady().then(async()=>{
  autoUpdater.on('download-progress',p=>progress('Лаунчер: '+Math.floor(p.percent)+'%'));
  autoUpdater.on('update-downloaded',async()=>{const r=await dialog.showMessageBox(win,{type:'info',buttons:['Перезапустить','Позже'],cancelId:1,message:'Обновление лаунчера загружено.'});if(r.response===0&&!busy)autoUpdater.quitAndInstall();});
  await win.loadFile('index.html');
+ if(startupNotice)progress(startupNotice);
  if(app.isPackaged)autoUpdater.checkForUpdates().catch(e=>progress('Обновление лаунчера: '+e.message));
 }).catch(e=>{dialog.showErrorBox('KokkLauncher',e.message);app.quit()});
 app.on('before-quit',e=>{practiceWatch?.abort();if(modSession&&!quitCleanup){e.preventDefault();quitCleanup=true;pack.setMetaMod(game,false).catch(()=>{}).finally(()=>app.quit());}});
