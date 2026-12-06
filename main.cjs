@@ -11,7 +11,8 @@ const practice=require('./practice.cjs');
 const mapCatalog=require('./map-catalog.cjs');
 let practiceWatch=null;
 const exec=promisify(execFile);
-let win,game='',steam='',latest=null,store={},busy=false;
+let win,game='',steam='',latest=null,store={},busy=false,modSession=false,quitCleanup=false,startupNotice='';
+const delay=ms=>new Promise(r=>setTimeout(r,ms));
 const progress=m=>{if(win&&!win.isDestroyed())win.webContents.send('progress',m)};
 const stateFile=()=>path.join(app.getPath('userData'),'state.json');
 async function load(){try{store=JSON.parse(await fs.readFile(stateFile(),'utf8'))}catch{store={games:{}}}store.games||={};}
@@ -77,13 +78,21 @@ async function play(map='de_dust2'){
  const {mode}=await mapCatalog.validateMap(game,map);
  if(!steam)throw Error('Steam не найден.');
  await assertClosed();
+ await pack.setMetaMod(game,true);modSession=true;
  if(practiceWatch)practiceWatch.abort();
  const watch=new AbortController();practiceWatch=watch;const since=Date.now();
  const child=spawn(path.join(steam,'steam.exe'),['-applaunch','730','-insecure','-maxplayers_override','32','+sv_lan','1','+game_type',mode[0],'+game_mode',mode[1],'+map',map,'+sv_cheats','1','+exec_async','fenix_kokk'],{detached:true,stdio:'ignore'});
- await new Promise((resolve,reject)=>{child.once('spawn',resolve);child.once('error',reject)});child.unref();
+ try{await new Promise((resolve,reject)=>{child.once('spawn',resolve);child.once('error',reject)});child.unref();}catch(e){await pack.setMetaMod(game,false);modSession=false;throw e;}
  const isRunning=async()=>{const r=await exec('tasklist.exe',['/FI','IMAGENAME eq cs2.exe','/FO','CSV','/NH'],{windowsHide:true});return /"cs2\.exe"/i.test(r.stdout);};
  practice.activate({game,map,since,progress,signal:watch.signal,isRunning}).catch(e=>progress('ИИ: не подтверждён. '+e.message));
+ (async()=>{try{for(let i=0;i<60&&!await isRunning();i++)await delay(500);while(await isRunning())await delay(2000);}finally{await pack.setMetaMod(game,false).catch(e=>progress('Обычный Steam-режим: '+e.message));modSession=false;}})();
  return {message:'Локальная карта '+map+' — ожидаем готовности FENIX и Kokk.'};
+}
+async function playSteam(){
+ if(!game||!steam)throw Error('CS2 или Steam не найден.');await assertClosed();if(practiceWatch)practiceWatch.abort();
+ await pack.setMetaMod(game,false);modSession=false;
+ const child=spawn(path.join(steam,'steam.exe'),['-applaunch','730'],{detached:true,stdio:'ignore'});await new Promise((resolve,reject)=>{child.once('spawn',resolve);child.once('error',reject)});child.unref();
+ return {message:'Обычный Steam-запуск без MetaMod. Закупка B и официальные серверы не изменяются.'};
 }
 const PACK_REPO='kokkas56/KokkFenix-pack';
 function tagFor(version){if(typeof version!=='string'||version.length>40||!/^\d+\.\d+\.\d+$/.test(version))throw Error('Укажи версию в формате 1.9.2');return 'pack-'+version;}
@@ -131,6 +140,10 @@ async function developerPublish(version,reviewed){
 app.whenReady().then(async()=>{
  if(process.platform!=='win32'){dialog.showErrorBox('KokkLauncher','Требуется Windows x64.');app.quit();return}
  await load();steam=await steamRoot();game=await validGame(store.game)||await autoGame();
+ if(game){
+  try{await assertClosed();if(await pack.setMetaMod(game,false))startupNotice='После прошлого сбоя восстановлен обычный Steam-режим.';}
+  catch(e){startupNotice=/Закрой CS2/.test(e.message)?'CS2 уже запущена: после её закрытия нажми «Обычная игра через Steam», чтобы гарантированно отключить MetaMod.':'Не удалось проверить обычный Steam-режим: '+e.message;}
+ }
  win=new BrowserWindow({width:1060,height:760,minWidth:740,minHeight:600,backgroundColor:'#13171c',autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
  win.webContents.setWindowOpenHandler(()=>({action:'deny'}));win.webContents.on('will-navigate',e=>e.preventDefault());
  bind('status',status);
@@ -140,6 +153,7 @@ app.whenReady().then(async()=>{
  bind('import-pack',()=>exclusive(async()=>{const a=await dialog.showOpenDialog(win,{properties:['openFile'],filters:[{name:'Kokk Fenix ZIP',extensions:['zip']}]});if(a.canceled)return {message:'Отменено'};return runInstall(a.filePaths[0]);}));
  bind('rollback',()=>exclusive(rollback));
  bind('play',map=>exclusive(()=>play(map)));
+ bind('play-steam',()=>exclusive(playSteam));
  bind('developer-draft',(version,notes)=>exclusive(()=>developerDraft(version,notes)));
  bind('developer-publish',(version,reviewed)=>exclusive(()=>developerPublish(version,reviewed)));
  bind('app-update',()=>exclusive(async()=>{if(!app.isPackaged)return {message:'Самообновление доступно в установленном EXE'};await autoUpdater.checkForUpdates();return {message:'Проверка обновления лаунчера выполнена.'};}));
@@ -148,7 +162,9 @@ app.whenReady().then(async()=>{
  autoUpdater.on('download-progress',p=>progress('Лаунчер: '+Math.floor(p.percent)+'%'));
  autoUpdater.on('update-downloaded',async()=>{const r=await dialog.showMessageBox(win,{type:'info',buttons:['Перезапустить','Позже'],cancelId:1,message:'Обновление лаунчера загружено.'});if(r.response===0&&!busy)autoUpdater.quitAndInstall();});
  await win.loadFile('index.html');
+ if(startupNotice)progress(startupNotice);
  if(app.isPackaged)autoUpdater.checkForUpdates().catch(e=>progress('Обновление лаунчера: '+e.message));
 }).catch(e=>{dialog.showErrorBox('KokkLauncher',e.message);app.quit()});
-app.on('before-quit',()=>practiceWatch?.abort());
+app.on('before-quit',e=>{practiceWatch?.abort();if(modSession&&!quitCleanup){e.preventDefault();quitCleanup=true;pack.setMetaMod(game,false).catch(()=>{}).finally(()=>app.quit());}});
 app.on('window-all-closed',()=>app.quit());
+

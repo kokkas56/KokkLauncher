@@ -1,6 +1,6 @@
 {
   "name": "kokklauncher",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "productName": "KokkLauncher",
   "description": "Kokk × FENIX private CS2 training launcher",
   "author": "Kokk",
@@ -8,7 +8,7 @@
   "main": "main.cjs",
   "scripts": {
     "start": "electron .",
-    "check": "node --check main.cjs && node --check preload.cjs && node --check renderer.cjs && node --check pack.cjs && node --check practice.cjs && node --check scripts/fetch-map-images.cjs && node --check map-catalog.cjs && node --test tests/*.test.cjs",
+    "check": "node --check main.cjs && node --check preload.cjs && node --check renderer.cjs && node --check pack.cjs && node --check game-mode.cjs && node --check practice.cjs && node --check scripts/fetch-map-images.cjs && node --check map-catalog.cjs && node --test tests/*.test.cjs",
     "dist": "npm run maps && electron-builder --win nsis --x64 --publish never",
     "maps": "node scripts/fetch-map-images.cjs"
   },
@@ -34,6 +34,7 @@
       "package.json",
       "skull.svg",
       "practice.cjs",
+      "game-mode.cjs",
       "maps/*.png",
       "maps/*.jpg",
       "maps/*.webp",
@@ -64,3 +65,4 @@
     ]
   }
 }
+

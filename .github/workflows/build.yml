@@ -6,13 +6,15 @@ on:
         description: 'Publish tested launcher to GitHub Releases'
         type: boolean
         default: false
+  pull_request:
+    branches: [main]
   push:
     branches: [main, release]
 permissions:
   contents: write
 concurrency:
-  group: launcher-windows
-  cancel-in-progress: false
+  group: launcher-windows-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   build:
     runs-on: windows-latest
@@ -25,17 +27,18 @@ jobs:
       - run: npm install --no-audit --no-fund
       - run: npm run check
       - name: Build preview installer
-        if: github.ref != 'refs/heads/release' && !inputs.publish
+        if: github.event_name != 'pull_request' && github.ref != 'refs/heads/release' && !inputs.publish
         run: npm run dist
       - name: Fetch map screenshots for published build
-        if: github.ref == 'refs/heads/release' || inputs.publish
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/release' || inputs.publish)
         run: npm run maps
       - name: Build and publish release
-        if: github.ref == 'refs/heads/release' || inputs.publish
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/release' || inputs.publish)
         run: npx electron-builder --win nsis --x64 --publish always
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request'
         with:
           name: KokkLauncher-Windows
           path: |

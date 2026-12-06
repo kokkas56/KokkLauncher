@@ -5,6 +5,7 @@ const {createReadStream}=require('node:fs');
 const {Readable,Transform}=require('node:stream');
 const {pipeline}=require('node:stream/promises');
 const AdmZip=require('adm-zip');
+const {toggleMetaMod}=require('./game-mode.cjs');
 const ROOT='https://github.com/kokkas56/KokkFenix-pack/releases/download/';
 const LIMIT=1024*1024*1024;
 const headers={'User-Agent':'KokkLauncher/0.1.0',Accept:'application/vnd.github+json'};
@@ -74,10 +75,13 @@ async function atomicWrite(dest,data){const tmp=dest+'.kokk-'+crypto.randomUUID(
 async function patchGameInfo(game){
  const file=await assertPlain(game,'gameinfo.gi');const old=await fs.readFile(file);
  const text=old.toString('utf8');if(!Buffer.from(text,'utf8').equals(old))throw Error('Неподдерживаемая кодировка gameinfo.gi');
- if(/^\s*Game\s+"?csgo[\\/]addons[\\/]metamod"?[ \t]*(?:\/\/[^\r\n]*)?\r?$/im.test(text))return null;
- const matches=[...text.matchAll(/^(\s*"?SearchPaths"?\s*\{)[ \t]*(\r?\n)/gim)];
- if(matches.length!==1)throw Error('Не удалось безопасно найти SearchPaths');
- const m=matches[0],at=m.index+m[0].length;return Buffer.from(text.slice(0,at)+'\t\t\tGame\tcsgo/addons/metamod'+m[2]+text.slice(at),'utf8');
+ const changed=toggleMetaMod(text,false);return changed===text?null:Buffer.from(changed,'utf8');
+}
+async function setMetaMod(game,enabled){
+ const file=await assertPlain(game,'gameinfo.gi');const old=await fs.readFile(file);const text=old.toString('utf8');
+ if(!Buffer.from(text,'utf8').equals(old))throw Error('Неподдерживаемая кодировка gameinfo.gi');
+ const changed=toggleMetaMod(text,enabled);if(changed!==text)await atomicWrite(file,Buffer.from(changed,'utf8'));
+ return changed!==text;
 }
 async function restore(game,backup,state,verify=true){
  if(state.game!==game)throw Error('Резервная копия относится к другой папке');
@@ -94,4 +98,5 @@ async function install(game,stage,records,backup,release,progress){
  catch(e){try{await restore(game,backup,{...state,files:written},false)}catch(r){throw Error(e.message+'; ошибка отката: '+r.message+'; резервная копия: '+backup)}throw e}
  return state;
 }
-module.exports={latest,download,unpack,install,restore,safePath,fileHash,atomicWrite};
+module.exports={latest,download,unpack,install,restore,safePath,fileHash,atomicWrite,setMetaMod};
+
