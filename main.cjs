@@ -9,6 +9,7 @@ const {promisify}=require('node:util');
 const pack=require('./pack.cjs');
 const practice=require('./practice.cjs');
 const mapCatalog=require('./map-catalog.cjs');
+const launchArgs=require('./launch-args.cjs');
 let practiceWatch=null;
 const exec=promisify(execFile);
 let win,game='',steam='',latest=null,store={},busy=false,modSession=false,quitCleanup=false,startupNotice='';
@@ -81,7 +82,7 @@ async function play(map='de_dust2'){
  await pack.setMetaMod(game,true);modSession=true;
  if(practiceWatch)practiceWatch.abort();
  const watch=new AbortController();practiceWatch=watch;const since=Date.now();
- const child=spawn(path.join(steam,'steam.exe'),['-applaunch','730','-insecure','-maxplayers_override','32','+sv_lan','1','+game_type',mode[0],'+game_mode',mode[1],'+map',map,'+sv_cheats','1','+exec_async','fenix_kokk'],{detached:true,stdio:'ignore'});
+ const child=spawn(path.join(steam,'steam.exe'),launchArgs.modArgs(map,mode),{detached:true,stdio:'ignore'});
  try{await new Promise((resolve,reject)=>{child.once('spawn',resolve);child.once('error',reject)});child.unref();}catch(e){await pack.setMetaMod(game,false);modSession=false;throw e;}
  const isRunning=async()=>{const r=await exec('tasklist.exe',['/FI','IMAGENAME eq cs2.exe','/FO','CSV','/NH'],{windowsHide:true});return /"cs2\.exe"/i.test(r.stdout);};
  practice.activate({game,map,since,progress,signal:watch.signal,isRunning}).catch(e=>progress('ИИ: не подтверждён. '+e.message));
@@ -91,8 +92,8 @@ async function play(map='de_dust2'){
 async function playSteam(){
  if(!game||!steam)throw Error('CS2 или Steam не найден.');await assertClosed();if(practiceWatch)practiceWatch.abort();
  await pack.setMetaMod(game,false);modSession=false;
- const child=spawn(path.join(steam,'steam.exe'),['-applaunch','730'],{detached:true,stdio:'ignore'});await new Promise((resolve,reject)=>{child.once('spawn',resolve);child.once('error',reject)});child.unref();
- return {message:'Обычный Steam-запуск без MetaMod. Закупка B и официальные серверы не изменяются.'};
+ const child=spawn(path.join(steam,'steam.exe'),launchArgs.steamArgs(),{detached:true,stdio:'ignore'});await new Promise((resolve,reject)=>{child.once('spawn',resolve);child.once('error',reject)});child.unref();
+ return {message:'Обычный Steam-запуск без MetaMod. B и MOUSE3 возвращены к закупке и метке.'};
 }
 const PACK_REPO='kokkas56/KokkFenix-pack';
 function tagFor(version){if(typeof version!=='string'||version.length>40||!/^\d+\.\d+\.\d+$/.test(version))throw Error('Укажи версию в формате 1.9.2');return 'pack-'+version;}
