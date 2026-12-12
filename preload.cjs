@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('kokk',Object.freeze({
  importPack:()=>ipcRenderer.invoke('import-pack'),
  rollback:()=>ipcRenderer.invoke('rollback'),
  play:map=>ipcRenderer.invoke('play',map),
+ playSiege:map=>ipcRenderer.invoke('play-siege',map),
  playSteam:()=>ipcRenderer.invoke('play-steam'),
  appUpdate:()=>ipcRenderer.invoke('app-update'),
  draft:(version,notes)=>ipcRenderer.invoke('developer-draft',version,notes),

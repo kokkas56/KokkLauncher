@@ -74,20 +74,24 @@ async function rollback(){
  await pack.restore(game,old.backup,state);if(old.previous)store.games[game]=old.previous;else delete store.games[game];await save();
  return {message:'Предыдущие файлы восстановлены.'};
 }
-async function play(map='de_dust2'){
+async function play(map='de_dust2',siege=false){
  if(!game||!current())throw Error('Сначала установи сборку через лаунчер.');
  const {mode}=await mapCatalog.validateMap(game,map);
  if(!steam)throw Error('Steam не найден.');
  await assertClosed();
- await pack.setMetaMod(game,true);modSession=true;
+ if(modSession)throw Error('Предыдущая локальная сессия ещё завершается.');
+ const args=launchArgs.modArgs(map,mode,siege);
+ const sessionGame=game;
+ await pack.setMetaMod(sessionGame,true);modSession=true;
  if(practiceWatch)practiceWatch.abort();
  const watch=new AbortController();practiceWatch=watch;const since=Date.now();
- const child=spawn(path.join(steam,'steam.exe'),launchArgs.modArgs(map,mode),{detached:true,stdio:'ignore'});
- try{await new Promise((resolve,reject)=>{child.once('spawn',resolve);child.once('error',reject)});child.unref();}catch(e){await pack.setMetaMod(game,false);modSession=false;throw e;}
+ try{
+  const child=spawn(path.join(steam,'steam.exe'),args,{detached:true,stdio:'ignore'});
+  await new Promise((resolve,reject)=>{child.once('spawn',resolve);child.once('error',reject)});child.unref();}catch(e){await pack.setMetaMod(sessionGame,false);modSession=false;throw e;}
  const isRunning=async()=>{const r=await exec('tasklist.exe',['/FI','IMAGENAME eq cs2.exe','/FO','CSV','/NH'],{windowsHide:true});return /"cs2\.exe"/i.test(r.stdout);};
- practice.activate({game,map,since,progress,signal:watch.signal,isRunning}).catch(e=>progress('ИИ: не подтверждён. '+e.message));
- (async()=>{try{for(let i=0;i<60&&!await isRunning();i++)await delay(500);while(await isRunning())await delay(2000);}finally{await pack.setMetaMod(game,false).catch(e=>progress('Обычный Steam-режим: '+e.message));modSession=false;}})();
- return {message:'Локальная карта '+map+' — ожидаем готовности FENIX и Kokk.'};
+ if(!siege)practice.activate({game:sessionGame,map,since,progress,signal:watch.signal,isRunning}).catch(e=>progress('ИИ: не подтверждён. '+e.message));
+ (async()=>{try{for(let i=0;i<60&&!await isRunning();i++)await delay(500);while(await isRunning())await delay(2000);}finally{await pack.setMetaMod(sessionGame,false);modSession=false;}})().catch(e=>progress('Обычный Steam-режим: '+e.message));
+ return {message:siege?'Запуск Zombie Siege на '+map+'. Выбор стороны откроется в игре.':'Локальная карта '+map+' — ожидаем готовности FENIX и Kokk.'};
 }
 async function playSteam(){
  if(!game||!steam)throw Error('CS2 или Steam не найден.');await assertClosed();if(practiceWatch)practiceWatch.abort();
@@ -154,6 +158,7 @@ app.whenReady().then(async()=>{
  bind('import-pack',()=>exclusive(async()=>{const a=await dialog.showOpenDialog(win,{properties:['openFile'],filters:[{name:'Kokk Fenix ZIP',extensions:['zip']}]});if(a.canceled)return {message:'Отменено'};return runInstall(a.filePaths[0]);}));
  bind('rollback',()=>exclusive(rollback));
  bind('play',map=>exclusive(()=>play(map)));
+ bind('play-siege',map=>exclusive(()=>play(map,true)));
  bind('play-steam',()=>exclusive(playSteam));
  bind('developer-draft',(version,notes)=>exclusive(()=>developerDraft(version,notes)));
  bind('developer-publish',(version,reviewed)=>exclusive(()=>developerPublish(version,reviewed)));

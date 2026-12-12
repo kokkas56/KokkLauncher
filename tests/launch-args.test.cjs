@@ -16,3 +16,22 @@ test('ordinary Steam restores conventional buy and ping cfg',()=>{
 test('launch arguments reject injected map names',()=>{
  assert.throws(()=>modArgs('de_dust2;quit',[0,0]),/Некорректная карта/);
 });
+
+const {catalog,modeFor}=require('../map-catalog.cjs');
+test('every catalog map launches training and siege with Steam string arguments',()=>{
+ for(const map of catalog.keys()){
+  for(const siege of [false,true]){
+   const mode=modeFor(map);
+   const args=modArgs(map,mode,siege);
+   assert.ok(args.every(arg=>typeof arg==='string'));
+   assert.equal(args[args.indexOf('+game_type')+1],mode[0]);
+   assert.equal(args[args.indexOf('+game_mode')+1],mode[1]);
+   assert.equal(args.at(-1),siege?'fenix_kokk_siege':'fenix_kokk');
+  }
+ }
+});
+test('malformed modes fail validation',()=>{
+ for(const mode of [[],[true,0],['0','1;quit'],Array(2)]){
+  assert.throws(()=>modArgs('de_dust2',mode),/Некорректный режим/);
+ }
+});
