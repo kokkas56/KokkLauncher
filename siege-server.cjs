@@ -6,8 +6,8 @@ const pack=require('./pack.cjs'),sessions=require('./private-session.cjs');
 const {toggleMetaMod}=require('./game-mode.cjs');
 const packHash='e1a8f1ce24e670031637e6fe5ac794e6d80806a05f9939c5eecbbcd1744dad13';
 const pluginHashes={
- 'KokkBridge.dll':'42807271040493d35d956e203621bebcc3eadcd2e0b85dd749628dc8e319c2f6',
- 'KokkBridge.deps.json':'b27310649c8b0ff564c98635372c7235521627e2d2598204ffa3016e0816397d'
+ 'KokkBridge.dll':'a931e02da6b518581966d32472747c5a2f3153e6f49c218ff142471a78c91a21',
+ 'KokkBridge.deps.json':'7ac4013ba13ece3f78731d16dad4b59665f4d1b64704548d944b784ffa00f7d2'
 };
 const plugin='addons/counterstrikesharp/plugins/KokkBridge';
 const port=27016;
