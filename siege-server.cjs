@@ -6,12 +6,12 @@ const pack=require('./pack.cjs'),sessions=require('./private-session.cjs');
 const {toggleMetaMod}=require('./game-mode.cjs');
 const packHash='e1a8f1ce24e670031637e6fe5ac794e6d80806a05f9939c5eecbbcd1744dad13';
 const pluginHashes={
- 'KokkBridge.dll':'388388a5cd14b051f50242a5b7dfb5cb4c3c3f7950859b0aa1eeea8e92d2eace',
- 'KokkBridge.deps.json':'6c0b2c63cf1e855342c711d5c431d059806e06fe2a86264e677da79f892e7d08'
+ 'KokkBridge.dll':'5fdd80989524e0bcd52d84737e8632ea9a608d221bed1a45fb78d676425012c8',
+ 'KokkBridge.deps.json':'19db17527d179f479abf9f66b98a5365c495ad480df44b23047c912143dc98f4'
 };
 const plugin='addons/counterstrikesharp/plugins/KokkBridge';
 const port=27016;
-const roles=new Set(['build','defense','zombie']);
+const roles=new Set(['fenix','build','defense','zombie']);
 function validate(role,network,bind){
  if(!roles.has(role)||!['solo','local','lan','internet'].includes(network))throw Error('Неизвестный режим Осады');
  keys.validate(bind);
@@ -65,7 +65,7 @@ async function deploy(csgo,resources,progress){
  await verify(resources);
  const temp=await fs.mkdtemp(path.join(csgo,'.stage-'));
  try{
-  progress('Проверка и установка «Осады» 3.1…');
+  progress('Проверка модулей KokkBridge…');
   const records=await pack.unpack(path.join(resources,'siege.zip'),temp);
   const config='addons/BotController/config.json';
   const options=JSON.parse(await fs.readFile(path.join(temp,config),'utf8'));
@@ -194,12 +194,45 @@ function parameters(network,pass,bind,host='kokk_host.cfg',join='kokk_join.cfg')
   ['-applaunch','730','-insecure','+exec',join];
  return {solo,args,clientArgs,retry:solo?'map de_dust2; exec_async '+host:'',connect:solo?'':connect,config:config+(solo?keys.cfg(bind):''),join:solo?'':keys.cfg(bind)+connect.replace('; ','\r\n')+'\r\n'};
 }
-async function prepare(game,resources,network,pass,bind,progress,assertIdle){
+// Start the training map in the player's CS2 process. No dedicated server or campaign bootstrap.
+async function fenixParameters(game,resources,network,pass,bind,host,guard,selection){
+ const maps=require('./map-catalog.cjs'),training=require('./training-presets.cjs');
+ sessions.mode(network);keys.validate(bind);sessions.invite('127.0.0.1',pass,port);
+ const shared=network!=='solo',lan=network!=='internet';
+ const {map,workshopId=null,internalName=null,settings=null}=selection;
+ const [type,mode]=maps.modeFor(map);
+ const launch=maps.launchArgs(map,workshopId,internalName,shared);
+ const source=path.join(game,'cfg','fenix_kokk.cfg'),info=await stat(source);
+ if(info&&(!info.isFile()||info.size>2097152||!info.size))throw Error('Проверь fenix_kokk.cfg в папке cfg.');
+ let commands='exec_async fenix_kokk';
+ if(!info||settings!==null){
+  let raw;
+  if(info)raw=await fs.readFile(source,'utf8');
+  else{
+   // prepare() has already verified the full training archive at mount.
+   const zip=path.join(resources,'siege.zip');
+   if(await pack.fileHash(zip)!==packHash)throw Error('Повреждён пакет FENIX');
+   raw=new (require('adm-zip'))(zip).readAsText('payload/cfg/fenix_kokk.cfg');
+  }
+  if(!raw||raw.includes('\uFFFD'))throw Error('Проверь кодировку fenix_kokk.cfg');
+  commands=settings===null?raw.replace(/^\uFEFF/,''):training.render(raw,settings);
+ }
+ // Only the build and buy keys are requested. Preserve F6 and the regular command wheels.
+ const bindings=['buy','build'].filter(id=>bind[id]).map(id=>'bind '+bind[id].toLowerCase()+' '+(id==='buy'?'buymenu':'css_kokk_construct'));
+ const protect='sv_lan '+Number(lan)+'\r\n'+(shared?'sv_password '+pass+'\r\n':'');
+ const config=protect+['echo KOKK_FENIX_410','sv_cheats 1','mp_bot_ai_bt ""',...bindings,commands,''].join('\r\n');
+ const args=['-applaunch','730','-condebug','-insecure','-maxplayers_override','32',
+  ...(shared?['-port',String(port),'+exec',guard]:['-ip','127.0.0.1']),
+  '+sv_lan',String(Number(lan)),'+game_type',type,'+game_mode',mode,'+sv_cheats','1',...launch,'+exec_async',host];
+ return {solo:true,fenix:true,selection,config,guard:shared?protect:'',args:[],clientArgs:args,
+   retry:launch.join(' ').slice(1)+'; exec_async '+host,join:'',connect:''};
+}
+async function prepare(game,resources,network,pass,bind,progress,assertIdle,selection=null){
  validate('build',network,bind);
  sessions.invite('127.0.0.1',pass,port);
  const p=await mount(game,resources,progress,deploy,assertIdle);
  const [cfg,joinFile]=transient(p,p.id);
- const params=parameters(network,pass,bind,path.basename(cfg),path.basename(joinFile));
+ let params;
  const dir=path.join(game,plugin),log=path.join(dir,'kokk_runtime.log');
  const request=path.join(dir,'kokk_request.txt'),marker=path.join(dir,'kokk_launcher_session.txt');
  const lan=path.join(dir,'kokk_private_lan.txt'),net=path.join(dir,'kokk_private_internet.txt');
@@ -209,29 +242,35 @@ async function prepare(game,resources,network,pass,bind,progress,assertIdle){
  const clear=()=>Promise.all([request,marker,lan,net,keyFile,modelsFile,...catalog].map(f=>fs.rm(f,{force:true})));
  const clean=async()=>{try{await clear()}finally{await p.unmount()}};
  try{
+  params=selection?await fenixParameters(game,resources,network,pass,bind,path.basename(cfg),path.basename(joinFile),selection):parameters(network,pass,bind,path.basename(cfg),path.basename(joinFile));
   await clear();
+  if(params.guard)await fs.writeFile(joinFile,params.guard,{flag:'wx'});
   if(await stat(log))await fs.rename(log,log+'.previous');
   await fs.writeFile(cfg,params.config,{flag:'wx'});
-  await pack.atomicWrite(marker,params.solo?'launcher-solo-043':'launcher-host-043');
+  await pack.atomicWrite(marker,params.fenix?'launcher-fenix-410':params.solo?'launcher-solo-043':'launcher-host-043');
   await pack.atomicWrite(keyFile,bind.build);
   await pack.atomicWrite(catalog[0],'1');
   const modelMode=await kit.prepareModels(p,network,progress);
-  if(modelMode==='custom')await pack.atomicWrite(modelsFile,'fort049');
+  if(modelMode==='custom')await pack.atomicWrite(modelsFile,'fort0410');
   progress(kit.status[modelMode]);
   if(network==='internet')await pack.atomicWrite(net,sessions.internetMarker(pass));
   if(network==='lan'||network==='local')await pack.atomicWrite(lan,'private-lan-v1');
   return {...params,modelMode,dir,log,base:p.work,exe:p.exe,joinFile,logs:p.logs,clean,
    ready:p.restore,
    command:async role=>{
-    if(!roles.has(role)&&role!=='exit')throw Error('Недопустимая команда');
+    if((role==='fenix')!==!!params.fenix||!roles.has(role)&&role!=='exit')throw Error('Недопустимая команда');
     if(role!=='exit'&&await stat(request))throw Error('Подожди ответа сервера');
     await pack.atomicWrite(request,'host-'+role);
    }};
  }catch(e){await clean();throw e}
 }
-function heartbeat(line){
- const m=line.match(/^\S+ HOST40 phase=(\w+) map=de_dust2 private=1 players=(\d+) local=([01]) nav=([01]) gate=1 director=([01])\s*$/);
+function heartbeat(line,selection=null){
+ const m=line.match(/^\S+ HOST40 phase=(\w+) map=(\S+) private=1 players=(\d+) local=([01]) nav=([01]) gate=1 director=([01])\s*$/);
  if(!m)return null;
- return {phase:m[1],players:Number(m[2]),local:m[3]==='1',nav:m[4]==='1',director:m[5]==='1'};
+ const name=m[2].replaceAll('\\','/').toLowerCase();
+ const item=selection?.workshopId;
+ const workshop=item&&name.startsWith('workshop/'+item+'/')&&/^[a-z0-9_-]{1,128}$/.test(name.split('/').slice(2).join('/'));
+ if(name!==(selection?.map||'de_dust2')&&name!==selection?.internalName&&!workshop)return null;
+ return {phase:m[1],players:Number(m[3]),local:m[4]==='1',nav:m[5]==='1',director:m[6]==='1'};
 }
-module.exports={ensureCore,visit,packHash,port,parameters,validate,verify,mount,recover,prepare,heartbeat};
+module.exports={fenixParameters,ensureCore,visit,packHash,port,parameters,validate,verify,mount,recover,prepare,heartbeat};

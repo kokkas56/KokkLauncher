@@ -66,7 +66,7 @@ async function autoGame(){
  return '';
 }
 function current(){return store.games[game]||null}
-async function status(){const mapInventory=await mapCatalog.installedMaps(game,steam);const mapInfo=Object.fromEntries(await Promise.all([...new Set([...mapCatalog.catalog.keys(),...mapInventory.ids])].map(async id=>[id,{...mapCatalog.mapInfo(id),capacity:await mapCatalog.mapCapacity(game,id,mapInventory.workshop[id]||null)}])));return {siegeKeys:keys.describe(store.siegeKeys),siegeSession:{report:!!lastReport,solo:!!dedicated?.setup?.solo,active:!!dedicated,joined:!!dedicated?.joined,ready:!!dedicated?.ready,message:siegeMessage,log:!!lastSiegeLog},mapInventory,mapInfo,game,installed:current()?.tag||'',latest:latest?.tag||'',notes:latest?.notes||'',packCheckError,lanAddresses:lanAddresses(),lanReady:Boolean(lanSession?.confirmed&&lanSession.game===game&&Date.now()<lanSession.expires),sessionMode:lanSession?.game===game?lanSession.mode:'solo',aiProfile:storedProfile(),profileEnabled:store.profileEnabled===true,trainingPresets:training.presets,trainingDefaults:training.defaults,appVersion:app.getVersion()}}
+async function status(){const mapInventory=await mapCatalog.installedMaps(game,steam);const mapInfo=Object.fromEntries(await Promise.all([...new Set([...mapCatalog.catalog.keys(),...mapInventory.ids])].map(async id=>[id,{...mapCatalog.mapInfo(id),capacity:await mapCatalog.mapCapacity(game,id,mapInventory.workshop[id]||null)}])));return {siegeKeys:keys.describe(store.siegeKeys),siegeSession:{fenix:!!dedicated?.setup?.fenix,report:!!lastReport,solo:!!dedicated?.setup?.solo,active:!!dedicated,joined:!!dedicated?.joined,ready:!!dedicated?.ready,message:siegeMessage,log:!!lastSiegeLog},mapInventory,mapInfo,game,installed:current()?.tag||'',latest:latest?.tag||'',notes:latest?.notes||'',packCheckError,lanAddresses:lanAddresses(),lanReady:Boolean(lanSession?.confirmed&&lanSession.game===game&&Date.now()<lanSession.expires),sessionMode:lanSession?.game===game?lanSession.mode:'solo',aiProfile:storedProfile(),profileEnabled:store.profileEnabled===true,trainingPresets:training.presets,trainingDefaults:training.defaults,appVersion:app.getVersion()}}
 let guarded=false;
 async function ordinary(){
  if(!game||!steam)throw Error('Выбери папку CS2 и проверь Steam');
@@ -317,10 +317,18 @@ async function freePort(network){
  catch{throw Error('Порт UDP 27016 занят. Закрой предыдущий сервер.')}
  finally{try{socket.close()}catch{}}
 }
-async function quickSiege(role,network){
+async function quickSiege(role,network,options=null){
+ let selection=null;
+ if(role==='fenix'){
+  if(!game||!options||network==='local')throw Error('Выбери карту и режим тренировки.');
+  const map=options.map,settings=options.settings==null?null:training.validate(options.settings);
+  const {workshopId,internalName}=await mapCatalog.validateMap(game,map,steam);
+  selection={map,workshopId,internalName,settings};
+ }
  const layout=keys.read(store.siegeKeys);
  siegeServer.validate(role,network,layout);
  if(dedicated){
+  if(selection||dedicated.setup.fenix)throw Error('Закрой CS2 перед сменой режима.');
   if(!dedicated.joined)throw Error('Дождись входа на карту');
   if((await dialog.showMessageBox(win,{message:'Перейти в другой режим? Текущие постройки будут сброшены.',buttons:['Перейти','Отмена'],cancelId:1})).response!==0)return;
   await dedicated.switch(role);return {message:'Смена режима запрошена.'};
@@ -330,7 +338,7 @@ async function quickSiege(role,network){
  if(network==='lan'&&!lanAddresses().length)throw Error('Локальный IPv4 не найден.');
  const shared=network==='internet'||network==='lan';
  if(shared){
-  const r=await dialog.showMessageBox(win,{type:'warning',message:'Открыть частную «Осаду» для друзей?',detail:'Только доверенные игроки. Пароль создаётся автоматически. Без VAC, sv_cheats 1. Для интернета потребуется доступный UDP 27016. Настройки сети не меняются.',buttons:['Запустить','Отмена'],defaultId:1,cancelId:1});
+  const r=await dialog.showMessageBox(win,{type:'warning',message:selection?'Открыть тренировку FENIX со стройкой для друзей?':'Открыть частную «Осаду» для друзей?',detail:'Только доверенные игроки. Пароль создаётся автоматически. Без VAC, sv_cheats 1. Для интернета потребуется доступный UDP 27016. Настройки сети не меняются.',buttons:['Запустить','Отмена'],defaultId:1,cancelId:1});
   if(r.response!==0)return;
  }
  await startSteam();await assertClosed();if(network!=='solo')await freePort(network);
@@ -341,13 +349,13 @@ async function quickSiege(role,network){
  try{
   if(current())await pack.setMetaMod(game,false);
   if(await pack.metamodStatus(game)!=='inactive')throw Error('Проверь исходный gameinfo.gi. Для запуска нужна обычная CS2 с отключённым MetaMod.');
-  const assertIdle=async()=>{if(await clientPresent(-1)!==false)throw Error('Закрой CS2 перед стартом «Осады».')};
-  setup=await siegeServer.prepare(game,resources,network,pass,layout,progress,assertIdle);
+  const assertIdle=async()=>{if(await clientPresent(-1)!==false)throw Error('Закрой CS2 перед запуском.')};
+  setup=await siegeServer.prepare(game,resources,network,pass,layout,progress,assertIdle,selection);
   const catalog=require('./siege-catalog.cjs').startCatalog(setup,require('electron'),siegeNotice);
   const unmount=setup.clean;
   setup.clean=async()=>{try{await catalog.stop()}finally{await unmount()}};
   lastSiegeLog=setup.dir;
-  setup.diag=await require('./siege-diagnostics.cjs').diagnostic({game,network,role,version:app.getVersion(),log:setup.log});
+  setup.diag=await require('./siege-diagnostics.cjs').diagnostic({game,network,role,map:selection?.map,version:app.getVersion(),log:setup.log});
   setup.diag.code('prepared');setup.diag.code('core_checked');setup.diag.code('models_'+setup.modelMode);
   await recordLaunch(setup.diag);
   await assertIdle();
@@ -367,7 +375,7 @@ async function quickSiege(role,network){
     guarded=false;dedicated=null;lanSession=null;siegeNotice(message);
    }
   });
-  siegeNotice(setup.solo?'Открываю Dust II в CS2…':'Запускаю сервер Dust II…');
+  siegeNotice(selection?'Открываю тренировку FENIX · '+selection.map+'…':setup.solo?'Открываю Dust II в CS2…':'Запускаю сервер Dust II…');
  }catch(e){
   if(setup?.diag){setup.diag.code('launch_error');await setup.diag.collect();await recordLaunch(setup.diag)}
   await setup?.clean().catch(()=>{});
@@ -394,7 +402,7 @@ else app.whenReady().then(async()=>{
   return store.siegeKeys;
  }));
  bind('siege-join',(address,password)=>exclusive(()=>joinServer(address,password)));
- bind('quick-siege',(role,mode)=>exclusive(()=>quickSiege(role,mode)));
+ bind('quick-siege',(role,mode,options)=>exclusive(()=>quickSiege(role,mode,options)));
  bind('siege-stop',()=>exclusive(async()=>{if(dedicated?.setup.solo)throw Error('Для завершения соло закрой CS2.');if(dedicated){await dedicated.stop();await dedicated.finished;}}));
  bind('siege-log',async()=>{if(lastSiegeLog)await shell.openPath(lastSiegeLog)});
  bind('siege-report',async()=>{

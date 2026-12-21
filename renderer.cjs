@@ -21,6 +21,14 @@ function installNightPreviewFallback(){
  img.addEventListener('error',fallback);
  if(img.complete&&!img.naturalWidth)fallback();
 }
+function fenixControls(){
+ const q=lastStatus.siegeSession||{},card=cards().find(b=>b.dataset.map===selectedMap);
+ $('fenixMatch').hidden=siegeSelected();
+ $('fenixPlay').disabled=busy||!lastStatus.game||!!q.active||!!changedKeys()||!!keyCapture||!card||card.hidden||card.dataset.available==='no'||siegeSelected();
+ $('fenixTitle').textContent='FENIX + стройка · '+(lastStatus.mapInfo?.[selectedMap]?.name||selectedMap);
+ const key=lastStatus.siegeKeys?.current?.build;
+ $('fenixHint').textContent=q.active&&q.fenix?q.message:($('fenixPreset').checked?'Шаблон FENIX':'Твой fenix_kokk.cfg или встроенный FENIX')+' · F6 меню · '+(key?key+' / ':'')+'!build для стройки · постройки до конца раунда.'+($('sessionMode').value==='solo'?'':' Для друзей используются стандартные модели и порт 27016.');
+}
 function updateMap(){
  const siege=siegeSelected();
  if(siege&&!siegeMap(selectedMap))selectedMap='de_dust2';
@@ -41,6 +49,7 @@ function updateMap(){
  }
  $('mapCount').textContent='Показано: '+count+' из '+cards().length+(inventory.known?' · установлено: '+inventory.ids.length:'');
  const visible=cards().filter(b=>!b.hidden);if(visible.length&&!visible.some(b=>b.dataset.map===selectedMap)){selectedMap=visible[0].dataset.map;return updateMap();}
+ fenixControls();
  $('play').disabled=busy||!lastStatus.game||!lastStatus.installed||!selected||selected.hidden||selected.dataset.available==='no'||(!siege&&profileDirty);if(siege)$('mapHint').textContent='Зомби-осада · автоматическое лобби · V — команды · N — магазин · MOUSE3 — метка';if(trainingInit)trainingHint();
 }
 let lastStatus={};
@@ -50,7 +59,7 @@ function renderLan(s){
  $('lanInvite').hidden=chosen==='solo'&&!s.lanReady;
  $('lanAddressBox').hidden=online;$('internetAddressBox').hidden=!online;
  $('copyLanInvite').disabled=busy||!s.lanReady||!(online?$('internetAddress').value.trim():select.value);
- $('lanState').textContent=s.lanReady?'ИИ подтверждён. Сетевую доступность проверь с другом.':'Команда доступна после подтверждения ИИ и режима сессии.';
+ $('lanState').textContent=s.lanReady?'Вход хоста подтверждён. Сетевую доступность проверь с другом.':'Команда доступна после подтверждения ИИ и режима сессии.';
  $('play').textContent=chosen==='solo'?'▶　 ИГРАТЬ ЛОКАЛЬНО':chosen==='lan'?'▶　 СОЗДАТЬ LAN-ТРЕНИРОВКУ':'▶　 СОЗДАТЬ ПРИВАТНУЮ ИНТЕРНЕТ-СЕССИЮ';
 }
 
@@ -114,6 +123,7 @@ let savedKeys=null,draftKeys=null,keyCapture='',keyInfo=null;
 function changedKeys(){return savedKeys&&Object.keys(keyNames).some(id=>draftKeys[id]!==savedKeys[id])}
 function drawKeys(){
  if(!keyInfo)return;
+ fenixControls();
  const locked=busy||lastStatus.siegeSession?.active;
  for(const [id,title] of Object.entries(keyNames)){
   const button=$('key-'+id);
@@ -127,7 +137,7 @@ function drawKeys(){
  $('keySave').disabled=!!locked||!changedKeys()||!!keyCapture;
  $('keyReset').disabled=$('keyLeave').disabled=!!locked;
  $('keyCancel').disabled=!!locked||!changedKeys()&&!keyCapture;
- for(const b of document.querySelectorAll('[data-role]'))b.disabled=busy||!lastStatus.game||!!(lastStatus.siegeSession?.active&&!lastStatus.siegeSession.joined)||!!keyCapture||!!changedKeys();
+ for(const b of document.querySelectorAll('[data-role]'))b.disabled=busy||!lastStatus.game||!!(lastStatus.siegeSession?.active&&(!lastStatus.siegeSession.joined||lastStatus.siegeSession.fenix))||!!keyCapture||!!changedKeys();
 }
 function editKeys(s){
  if(!s.siegeKeys)return;
@@ -225,7 +235,15 @@ async function run(fn){if(busy)return;busy=true;for(const b of document.querySel
 for(const id of ['choose','check','install','importPack','rollback','audit','repair','diagnose','appUpdate'])$(id).onclick=()=>run(()=>window.kokk[id]());
 $('mapWorkshop').onclick=()=>run(()=>window.kokk.openWorkshop(selectedMap));
 $('mapRefresh').onclick=()=>run(async()=>({message:'Список карт обновлён.'}));
-$('sessionMode').onchange=()=>renderLan(lastStatus);
+$('sessionMode').onchange=()=>{renderLan(lastStatus);fenixControls()};
+$('fenixPreset').onchange=fenixControls;
+$('fenixPlay').onclick=()=>run(async()=>{
+ quickError='';quickBusy=true;
+ $('fenixHint').textContent='Готовлю тренировку…';
+ try{return await window.kokk.quickSiege('fenix',$('sessionMode').value,{map:selectedMap,settings:$('fenixPreset').checked?readTraining():null})}
+ catch(e){quickError=e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/,'');throw e}
+ finally{quickBusy=false}
+});
 $('internetAddress').oninput=()=>renderLan(lastStatus);
 const trainFields={ct:'trainCt',t:'trainT',expectedCt:'trainExpectedCt',expectedT:'trainExpectedT',weapons:'trainWeapons',difficulty:'trainDiff',respawn:'trainRespawn',economy:'trainEconomy',vamp:'trainVamp',grenades:'trainGrenades',kit:'trainKit',hostages:'trainHostages',minutes:'trainMinutes',rounds:'trainRounds',ff:'trainFf',takeover:'trainTakeover'};
 const trainNumbers=new Set(['ct','t','expectedCt','expectedT','difficulty','minutes','rounds']);
@@ -253,6 +271,6 @@ $('draft').onclick=()=>run(()=>window.kokk.draft($('releaseVersion').value,$('re
 $('publish').onclick=()=>run(()=>window.kokk.publish($('releaseVersion').value,$('reviewed').checked));
 $('reviewed').onchange=()=>{$('publish').disabled=busy||!$('reviewed').checked;};
 installNightPreviewFallback();
-window.kokk.onProgress(m=>{if(quickBusy||lastStatus.siegeSession?.active){quickError='';$('quickStatus').textContent=m;}$('log').textContent=m;if(m.startsWith('ИИ:'))$('aiStatus').textContent=m;});
+window.kokk.onProgress(m=>{if(quickBusy||lastStatus.siegeSession?.fenix)$('fenixHint').textContent=m;if(quickBusy||lastStatus.siegeSession?.active){quickError='';$('quickStatus').textContent=m;}$('log').textContent=m;if(m.startsWith('ИИ:'))$('aiStatus').textContent=m;});
 window.kokk.onPackStatus(async()=>{if(!busy)try{render(await window.kokk.status());}catch(e){$('log').textContent=e.message;}});
 run(async()=>({message:'Выбери Steam или тренировку с плагинами.'})).then(()=>window.kokk.check().then(async()=>{if(!busy)render(await window.kokk.status())}).catch(()=>{}));

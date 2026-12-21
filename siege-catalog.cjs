@@ -7,7 +7,7 @@ function parseRequest(s){
  const m=/^([a-f0-9]{32}) (-1|[0-9]{1,9}) ([0-9]|1[0-2])$/.exec(s);
  return m?{id:m[1],cash:m[2],left:m[3]}:null;
 }
-function startCatalog({dir,modelMode='missing'},{ipcMain,BrowserWindow,screen},notice){
+function startCatalog({dir,selection,modelMode='missing'},{ipcMain,BrowserWindow,screen},notice){
  const file=key=>path.join(dir,'kokk_catalog_'+key+'.txt');
  let closed=false,win=null,active='',consumed='',busy=null,saving=null;
  function dismiss(){
@@ -49,7 +49,7 @@ function startCatalog({dir,modelMode='missing'},{ipcMain,BrowserWindow,screen},n
    target.webContents.on('will-navigate',e=>e.preventDefault());
    target.on('close',e=>{if(win===target){e.preventDefault();void send(data.id,'cancel')}});
    target.webContents.on('render-process-gone',()=>{if(win===target)void send(data.id,'text')});
-   await target.loadFile(path.join(__dirname,'catalog.html'),{query:{...data,models:modelMode}});
+   await target.loadFile(path.join(__dirname,'catalog.html'),{query:{...data,models:modelMode,...(selection?{fenix:selection.map}:{})}});
    if(!closed&&win===target&&!target.isDestroyed()){
     target.show();target.focus();
    }

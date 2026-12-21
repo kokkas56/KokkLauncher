@@ -26,8 +26,8 @@ test('local kit has meshes and four independent firing port hulls, stages and re
   const input=await fs.readFile(args[3],'utf8');
   if(name.endsWith('.vmdl')){
    const hulls=input.match(/"PhysicsHullFile"/g)||[];
-   if(name==='embrasure.vmdl')assert.equal(hulls.length,4);
-   for(const [,mesh] of input.matchAll(/filename = "models\/kokk_siege_049\/(\w+.fbx)"/g)){
+   assert.equal(hulls.length,name==='embrasure.vmdl'?4:name==='stakes.vmdl'?16:1);
+   for(const [,mesh] of input.matchAll(/filename = "models\/kokk_siege_0410\/(\w+.fbx)"/g)){
     const bytes=await fs.readFile(path.join(src,mesh));assert.match(bytes.subarray(0,21).toString(),/Kaydara FBX Binary/);
    }
   }else await fs.writeFile(path.join(live,'siding.vtex_c'),fake);

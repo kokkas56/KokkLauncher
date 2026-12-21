@@ -26,10 +26,10 @@ async function startSolo({setup,role,launchClient,hasClient,notify,done,delay,no
  };
  await launchClient(setup.clientArgs);
  async function monitor(){
-  let seen=false,misses=0,hinted=false,outcome='CS2 закрыта. Соло завершено.';
+  let seen=false,misses=0,hinted=false,nextRequest=0,outcome=setup.fenix?'Тренировка FENIX завершена.':'CS2 закрыта. Соло завершено.';
   for(;;){
    const running=await hasClient(-1).catch(()=>null);
-   if(running){if(!seen&&!session.joined)notify('Клиент CS2 запущен. Жду входа на Dust II…');seen=true;misses=0;diag?.code('cs2')}
+   if(running){if(!seen&&!session.joined)notify('Клиент CS2 запущен. Жду входа на '+(setup.selection?.map||'Dust II')+'…');seen=true;misses=0;diag?.code('cs2')}
    if(running===false){
     if(seen&&++misses>=3)break;
     if(!seen&&now()-since>120000){outcome='Steam не запустил CS2. Проверь вход и обновления игры.';break}
@@ -37,7 +37,7 @@ async function startSolo({setup,role,launchClient,hasClient,notify,done,delay,no
    try{
     for(const line of await readLog(setup.log,cursor)){
      setup.diag?.line(line);
-     const status=heartbeat(line);
+     const status=heartbeat(line,setup.selection);
      if(!status){
       const report=line.match(/^\S+ HOST40 (?!phase=)(.+)/);
       if(report)notify(report[1].slice(0,200));
@@ -45,6 +45,15 @@ async function startSolo({setup,role,launchClient,hasClient,notify,done,delay,no
      }
      seen=true;
      if(!session.ready){await diag?.collect();await setup.ready();diag?.restored();session.ready=true}
+     if(setup.fenix){
+      if(status.local&&status.phase==='fenix'){
+       if(!session.joined){session.joined=true;notify('FENIX · '+setup.selection.map+' · стройка доступна обеим командам · !build')}
+      }else if(status.local&&status.phase==='waiting'&&now()>=nextRequest){
+       nextRequest=now()+6000;session.joined=false;
+       await setup.command('fenix');diag?.code('request');
+      }
+      continue;
+     }
      if(!session.joined&&status.local&&(session.role==='build'||status.nav)){
       await setup.command(session.role);diag?.code('request');session.joined=true;
       notify('Dust II загружена. Для завершения соло закрой CS2.');
@@ -53,12 +62,12 @@ async function startSolo({setup,role,launchClient,hasClient,notify,done,delay,no
    }catch(e){if(!hinted){notify('Проверь журнал «Осады». '+e.message);hinted=true}}
    if(!session.joined&&!hinted&&now()-since>45000){
     hinted=true;await diag?.collect();
-    notify((diag?.message()||'Жду входа на Dust II.')+' Если ты в меню, нажми «Команда для консоли» или после выхода выбери «Соло · отдельный сервер».');
+    notify(setup.fenix?'Жду подтверждения стройки. В меню CS2 воспользуйся кнопкой «Команда для консоли».':(diag?.message()||'Жду входа на Dust II.')+' Если ты в меню, нажми «Команда для консоли» или после выхода выбери «Соло · отдельный сервер».');
    }
    await delay(1100);
   }
   await diag?.collect();
-  if(diag&&seen&&!diag.confirmed())outcome=diag.message()+' Попробуй «Соло · отдельный сервер».';
+  if(diag&&seen&&!diag.confirmed())outcome=diag.message()+(setup.fenix?' Проверь отчёт тренировки.':' Попробуй «Соло · отдельный сервер».');
   try{await setup.clean()}catch(e){outcome+=' Восстановление файлов при следующем запуске. '+e.message}
   await done(outcome);
  }
@@ -97,7 +106,7 @@ async function startSession({setup,role,launchServer,launchClient,hasClient,noti
     for(const line of await readLog(setup.log,cursor)){
      if(stopped||session.stopping)break;
      setup.diag?.line(line);
-     const status=heartbeat(line);
+     const status=heartbeat(line,setup.selection);
      if(!status){
       const report=line.match(/^\S+ HOST40 (?!phase=)(.+)/);
       if(report)notify(report[1].slice(0,200));

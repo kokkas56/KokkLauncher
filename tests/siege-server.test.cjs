@@ -172,3 +172,41 @@ test('isolated host exits before plugin, no client launch, retain process code',
  await s.finished;
  assert.equal(client,false);assert.match(outcome,/Скопировать отчёт/);assert.match(diag.report(),/server_exit_11/);
 });
+test('Fenix uses the host config in the game client and reserves F6 for its menu',async t=>{
+ const {game}=await fixture(t);
+ const f=path.join(game,'cfg','fenix_kokk.cfg'),raw='alias fenix_begin echo\r\nbind F6 fenix_menu\r\n';
+ await fs.writeFile(f,raw);
+ const params=(net,opt)=>require('../siege-server.cjs').fenixParameters(game,'',net,pass,keys.defaults,'host.cfg','guard.cfg',opt);
+ for(const net of ['solo','lan','internet']){
+  const p=await params(net,{map:'cs_office'});
+  assert.ok(p.solo&&p.fenix);assert.equal(p.args.length,0);
+  assert.ok(p.clientArgs.includes('cs_office')&&p.clientArgs.includes('-insecure'));
+  assert.doesNotMatch(p.clientArgs.join(' '),/-dedicated|de_dust2|cccccccc/);
+  assert.match(p.config,/sv_cheats 1[\s\S]*bind c css_kokk_construct[\s\S]*exec_async fenix_kokk/);
+  assert.doesNotMatch(p.config,/bind f6|bot_kick|mp_restartgame|kokk_rolewheel|kokk_revive/i);
+  assert.equal(p.guard.includes(pass),net!=='solo');
+  assert.equal(p.config.includes('sv_lan 0'),net==='internet');
+ }
+ const w=await params('solo',{map:'de_cache',workshopId:'3437809122',internalName:'cache'});
+ assert.ok(w.clientArgs.includes('+map_workshop')&&w.clientArgs.includes('3437809122'));
+ await assert.rejects(params('solo',{map:'de_dust2;quit'}));
+ assert.equal(await fs.readFile(f,'utf8'),raw);
+});
+test('Fenix readiness requires the selected map, private gate and matching workshop id',()=>{
+ const map={map:'de_mirage'},line=ping(1).replace('de_dust2','de_mirage');
+ assert.ok(heartbeat(line,map));assert.equal(heartbeat(line),null);
+ for(const bad of [ping(1),line.replace('private=1','private=0'),line.replace('gate=1','gate=0')])assert.equal(heartbeat(bad,map),null);
+ const item={map:'de_cache',workshopId:'3437809122',internalName:'cache'};
+ assert.ok(heartbeat(line.replace('de_mirage','workshop/3437809122/cache'),item));
+ assert.ok(heartbeat(line.replace('de_mirage','cache'),item));
+ assert.equal(heartbeat(line.replace('de_mirage','workshop/11111/cache'),item),null);
+});
+test('model diagnostics distinguish individual fallbacks and do not echo arbitrary logs',async t=>{
+ const {game}=await fixture(t);
+ const d=await require('../siege-diagnostics.cjs').diagnostic({game,network:'solo',role:'fenix',map:'cs_italy',version:'0.4.10',log:path.join(game,'test.log')});
+ d.line('time fort410 size stakes 112.00x18.00x36.00 x1.0000');
+ d.line('time fort410 stakes custom');d.line('time fort410 fallback wood invalid model do_not_copy');
+ d.line('time fort410 stock wood parts=5 private_name');
+ const out=d.report();assert.match(out,/cs_italy/);assert.match(out,/stakes_custom/);assert.match(out,/wood_fallback/);
+ assert.match(out,/wood_stock/);assert.match(out,/112.00x18.00x36.00/);assert.doesNotMatch(out,/private_name|do_not_copy/);
+});

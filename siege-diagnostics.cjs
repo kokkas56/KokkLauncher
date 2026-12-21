@@ -4,7 +4,7 @@ const pack=require('./pack.cjs');
 
 // Translate only known events. Do not copy console lines, account details or passwords.
 const checks=[
- ['cfg',/\bKOKK_(?:SOLO_CFG_044|HOST_CFG_045)\b/i],
+ ['cfg',/\bKOKK_(?:SOLO_CFG_044|HOST_CFG_045|FENIX_410)\b/i],
  ['core_error',/CoreConfig file not found\.|Failed to parse CoreConfig file|Could not read ['"][^\r\n]{0,380}[\\/]configs[\\/]core(?:\.json)?['"]/i],
  ['core_loaded',/\bCoreConfig loaded\./i],
  ['system_error',/Failed to initialize GameSystem|Failed to initialize CounterStrikeSharp hooks/i],
@@ -44,7 +44,7 @@ async function componentLogs(game){
  }
  return files;
 }
-async function diagnostic({game,network,role,version,log}){
+async function diagnostic({game,network,role,version,log,map="de_dust2"}){
  const consolePath=path.join(game,'console.log'),start=new Date().toISOString();
  const prev=await fileState(consolePath),before=await componentLogs(game);
  let at=prev?.size||0,restored=false;const flags=new Set();
@@ -107,6 +107,11 @@ async function diagnostic({game,network,role,version,log}){
   }finally{await file.close()}
  }
  function line(s){
+  const model=/^\S+ fort410 (fallback |stock )?(wood|metal|stakes|sandbags|embrasure|ammo|light)(?: custom| |$)/.exec(s);
+  if(model)code(model[2]+'_'+(model[1]?.trim()||'custom'));
+  const dims=/^\S+ fort410 size (wood|metal|stakes|sandbags|embrasure|ammo|light) ([\d.x]{1,32}) x([\d.]{1,12})$/.exec(s);
+  if(dims)code(dims[1]+'='+dims[2]+'*'+dims[3]);
+  if(role==='fenix'&&/^\S+ HOST40 phase=fenix map=\S+ private=1 .*local=1 .*gate=1 /.test(s))code('accepted');
   if(/^\S+ fort49 \w+ custom/.test(s))code('model_spawned');
   if(/^\S+ fort49 stock/.test(s))code('stock_spawned');
   if(/^\S+ fort49 fallback/.test(s))code('model_rejected');
@@ -124,7 +129,7 @@ async function diagnostic({game,network,role,version,log}){
  }
  function message(){
   const has=k=>flags.has(k);
-  if(has('accepted')||has('build'))return 'Режим подтверждён.';
+  if(has('accepted')||has('build'))return role==='fenix'?'Стройка в тренировке подтверждена.':'Режим подтверждён.';
   if(has('request'))return 'Игрок вошёл, подтверждения режима нет.';
   if(has('launch_error'))return 'Не удалось запустить процесс игры или сервера.';
   if(has('gameinfo_changed'))return 'Во время запуска изменилась запись MetaMod в gameinfo.gi.';
@@ -141,9 +146,11 @@ async function diagnostic({game,network,role,version,log}){
   if(has('map_error'))return 'CS2 сообщила об ошибке загрузки карты.';
   if(has('cfg_error'))return 'CS2 не прочитала конфиг запуска.';
   if(has('pure_error'))return 'CS2 сообщила о проверке файлов.';
+  if(role==='fenix'&&has('heartbeat')&&!has('gate'))return 'Не подтверждены условия приватной тренировки FENIX.';
+  if(role==='fenix'&&has('heartbeat')&&!has('local'))return 'Жду входа хоста в тренировку FENIX.';
   if(has('dust2')&&!has('gate'))return 'Dust II открылась, условия запуска режима не выполнены.';
   if(has('dust2')&&!has('local')&&!has('client_start'))return 'Dust II открылась, вход игрока не подтверждён.';
-  if(has('dust2')&&role!=='build'&&!has('nav'))return 'Нет подтверждения BotNav.';
+  if(has('dust2')&&role!=='fenix'&&role!=='build'&&!has('nav'))return 'Нет подтверждения BotNav.';
   if(has('dust2')&&has('client_start')&&!has('request'))return 'Сервер готов, вход клиента не подтверждён.';
   if(has('bridge')||has('runtime'))return 'Плагин запустился, Dust II не подтверждена.';
   if(has('disconnect'))return 'CS2 сообщила об отключении до запуска режима.';
@@ -158,7 +165,7 @@ async function diagnostic({game,network,role,version,log}){
   return 'Нет ответа KokkBridge. Загрузка плагина не подтверждена.';
  }
  function report(){
-  return ['KokkLauncher '+version+' | '+start,network+' / '+role+' / de_dust2 · '+Math.max(0,Math.floor((Date.now()-Date.parse(start))/1000))+' с',message(),[...flags].join(' ')||'prepared'].join('\r\n');
+  return ['KokkLauncher '+version+' | '+start,network+' / '+role+' / '+map+' · '+Math.max(0,Math.floor((Date.now()-Date.parse(start))/1000))+' с',message(),[...flags].join(' ')||'prepared'].join('\r\n');
  }
  async function collect(){
   try{await scan()}catch{code('read_error')}
