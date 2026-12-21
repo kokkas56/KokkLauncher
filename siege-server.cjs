@@ -1,12 +1,13 @@
 'use strict';
 const fs=require('node:fs/promises'),path=require('node:path'),crypto=require('node:crypto');
+const kit=require("./fort-models.cjs");
 const keys=require('./siege-keys.cjs');
 const pack=require('./pack.cjs'),sessions=require('./private-session.cjs');
 const {toggleMetaMod}=require('./game-mode.cjs');
 const packHash='e1a8f1ce24e670031637e6fe5ac794e6d80806a05f9939c5eecbbcd1744dad13';
 const pluginHashes={
- 'KokkBridge.dll':'9d58327da18c3d0b2eb8de0b4b6e5611c698f51c8cafa12fcdf72e55543c048e',
- 'KokkBridge.deps.json':'17c9714b094845196b33adc4416360790bc2a4f1fdcc0703d47985883d0ffea0'
+ 'KokkBridge.dll':'388388a5cd14b051f50242a5b7dfb5cb4c3c3f7950859b0aa1eeea8e92d2eace',
+ 'KokkBridge.deps.json':'6c0b2c63cf1e855342c711d5c431d059806e06fe2a86264e677da79f892e7d08'
 };
 const plugin='addons/counterstrikesharp/plugins/KokkBridge';
 const port=27016;
@@ -128,6 +129,7 @@ async function recover(game){
  const j=JSON.parse(await fs.readFile(p.journal,'utf8'));
  if(!/^[a-f0-9]{32}$/.test(j.id)||typeof j.original!=='string'||typeof j.hadAddons!=='boolean')throw Error('Проверь файл восстановления Осады.');
  await restoreInfo(p,j.original);
+ await kit.park(p).catch(()=>{});
  await plain(path.join(game,'cfg'),false);
  for(const f of transient(p,j.id))await fs.rm(f,{force:true});
  if(await stat(p.live)){
@@ -203,7 +205,8 @@ async function prepare(game,resources,network,pass,bind,progress,assertIdle){
  const lan=path.join(dir,'kokk_private_lan.txt'),net=path.join(dir,'kokk_private_internet.txt');
  const keyFile=path.join(dir,'kokk_build_key.txt');
  const catalog=['enabled','ui','choice','tmp'].map(k=>path.join(dir,'kokk_catalog_'+k+'.txt'));
- const clear=()=>Promise.all([request,marker,lan,net,keyFile,...catalog].map(f=>fs.rm(f,{force:true})));
+ const modelsFile=path.join(dir,'kokk_models.txt');
+ const clear=()=>Promise.all([request,marker,lan,net,keyFile,modelsFile,...catalog].map(f=>fs.rm(f,{force:true})));
  const clean=async()=>{try{await clear()}finally{await p.unmount()}};
  try{
   await clear();
@@ -212,9 +215,12 @@ async function prepare(game,resources,network,pass,bind,progress,assertIdle){
   await pack.atomicWrite(marker,params.solo?'launcher-solo-043':'launcher-host-043');
   await pack.atomicWrite(keyFile,bind.build);
   await pack.atomicWrite(catalog[0],'1');
+  const modelMode=await kit.prepareModels(p,network,progress);
+  if(modelMode==='custom')await pack.atomicWrite(modelsFile,'fort049');
+  progress(kit.status[modelMode]);
   if(network==='internet')await pack.atomicWrite(net,sessions.internetMarker(pass));
   if(network==='lan'||network==='local')await pack.atomicWrite(lan,'private-lan-v1');
-  return {...params,dir,log,base:p.work,exe:p.exe,joinFile,logs:p.logs,clean,
+  return {...params,modelMode,dir,log,base:p.work,exe:p.exe,joinFile,logs:p.logs,clean,
    ready:p.restore,
    command:async role=>{
     if(!roles.has(role)&&role!=='exit')throw Error('Недопустимая команда');

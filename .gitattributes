@@ -1,2 +1,5 @@
 server/*.dll binary
 server/*.json text eol=lf
+
+server/*.zip binary
+fort-kit/*.png binary

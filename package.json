@@ -1,6 +1,6 @@
 {
   "name": "kokklauncher",
-  "version": "0.4.8",
+  "version": "0.4.9",
   "productName": "KokkLauncher",
   "description": "Kokk × FENIX private CS2 training launcher",
   "author": "Kokk",
@@ -8,7 +8,7 @@
   "main": "main.cjs",
   "scripts": {
     "start": "electron .",
-    "check": "node --check siege-catalog.cjs && node --check catalog.cjs && node --check catalog-preload.cjs && node --check main.cjs && node --check preload.cjs && node --check renderer.cjs && node --check pack.cjs && node --check practice.cjs && node --check scripts/fetch-map-images.cjs && node --check map-catalog.cjs && node --check ai-profile.cjs && node --check telemetry.cjs && node --check private-session.cjs && node --check training-presets.cjs && node --check roster.cjs && node --check wheel-launch.cjs && node --check siege-launch.cjs && node --check siege-server.cjs && node --check siege-host.cjs && node --check siege-diagnostics.cjs && node --check siege-session.cjs && node --check scripts/prepare-resources.cjs && node --test tests/*.test.cjs",
+    "check": "node --check fort-models.cjs && node --check siege-catalog.cjs && node --check catalog.cjs && node --check catalog-preload.cjs && node --check main.cjs && node --check preload.cjs && node --check renderer.cjs && node --check pack.cjs && node --check practice.cjs && node --check scripts/fetch-map-images.cjs && node --check map-catalog.cjs && node --check ai-profile.cjs && node --check telemetry.cjs && node --check private-session.cjs && node --check training-presets.cjs && node --check roster.cjs && node --check wheel-launch.cjs && node --check siege-launch.cjs && node --check siege-server.cjs && node --check siege-host.cjs && node --check siege-diagnostics.cjs && node --check siege-session.cjs && node --check scripts/prepare-resources.cjs && node --test tests/*.test.cjs",
     "dist": "npm run maps && electron-builder --win nsis --x64 --publish never",
     "maps": "node scripts/prepare-resources.cjs"
   },
@@ -59,6 +59,9 @@
       "siege-session.cjs",
       "siege-host.cjs",
       "siege-diagnostics.cjs",
+      "fort-models.cjs",
+      "fort-kit/*.png",
+      "server/fort-kit.zip",
       "server/KokkBridge.dll",
       "server/KokkBridge.deps.json",
       "siege-keys.cjs",
@@ -94,7 +97,7 @@
       }
     ],
     "releaseInfo": {
-      "releaseNotes": "Осада · вертикальные панели стен и бойницы, деревянные укосины, облегчённое разрушение. В режиме установки колесо поворачивает постройку на 5°, R на 90°. Добавлена опора на неровном полу."
+      "releaseNotes": "Модели «Осады» из Blender для локальной игры со штатным компилятором CS2. Объёмный щит, деревянная стена и колья. Серверная защита за сталью и стрельба через бойницу."
     }
   }
 }

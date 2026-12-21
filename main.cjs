@@ -348,7 +348,7 @@ async function quickSiege(role,network){
   setup.clean=async()=>{try{await catalog.stop()}finally{await unmount()}};
   lastSiegeLog=setup.dir;
   setup.diag=await require('./siege-diagnostics.cjs').diagnostic({game,network,role,version:app.getVersion(),log:setup.log});
-  setup.diag.code('prepared');setup.diag.code('core_checked');
+  setup.diag.code('prepared');setup.diag.code('core_checked');setup.diag.code('models_'+setup.modelMode);
   await recordLaunch(setup.diag);
   await assertIdle();
   if(shared)lanSession={confirmed:false,game,password:pass,mode:network,port:siegeServer.port,expires:Date.now()+12*3600*1000};
@@ -358,7 +358,7 @@ async function quickSiege(role,network){
    launchClient:steamLaunch,
    notify:message=>{
     if(lanSession)lanSession.confirmed=Boolean(dedicated?.joined);
-    siegeNotice(message);
+    siegeNotice(message+" · "+require("./fort-models.cjs").status[setup.modelMode]);
    },
    done:async message=>{
     await recordLaunch(setup.diag);

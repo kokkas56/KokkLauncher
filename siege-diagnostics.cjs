@@ -107,6 +107,10 @@ async function diagnostic({game,network,role,version,log}){
   }finally{await file.close()}
  }
  function line(s){
+  if(/^\S+ fort49 \w+ custom/.test(s))code('model_spawned');
+  if(/^\S+ fort49 stock/.test(s))code('stock_spawned');
+  if(/^\S+ fort49 fallback/.test(s))code('model_rejected');
+  if(/^\S+ shield:/.test(s))code('shield_error');
   if(/^\S+ load entered/.test(s))code('bridge');
   if(/^\S+ HOST40 phase=/.test(s)){
    code('heartbeat');
