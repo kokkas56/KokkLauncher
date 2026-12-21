@@ -57,3 +57,24 @@ test('night package detection supports nested and split VPK storage, not merely 
 test('siege category contains exactly two maps and does not change ordinary map modes',()=>{assert.deepEqual([...m.catalog.keys()].filter(id=>m.matchesFilter(id,'siege')),['de_dust2','de_dust2_night']);assert.equal(m.matchesFilter('de_dust2','de'),true);assert.equal(m.matchesFilter('de_dust2_night','de'),true);});
 test('Workshop launch uses client map command with safe internal name, server command for shared sessions',()=>{assert.deepEqual(m.launchArgs('de_dust2_night','3447707473','dust2night'),['+map_workshop','3447707473','dust2night']);assert.deepEqual(m.launchArgs('de_grail','3246527710'),['+map_workshop','3246527710']);assert.deepEqual(m.launchArgs('de_grail','3246527710',null,true),['+host_workshop_map','3246527710']);assert.deepEqual(m.launchArgs('de_dust2'),['+map','de_dust2']);assert.throws(()=>m.launchArgs('de_grail','3246527710','map;quit'));});
 test('read safe workshop map name from metadata in installed item',async t=>{const root=await fs.mkdtemp(path.join(os.tmpdir(),'workshop-name-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));const game=path.join(root,'steamapps','common','CS2','game','csgo');const dir=path.join(root,'steamapps','workshop','content','730','3447707473');await fs.mkdir(dir,{recursive:true});await fs.writeFile(path.join(dir,'publish_data.txt'),'"map_name" "maps/dust2night.vmap"');assert.equal((await m.validateMap(game,'de_dust2_night')).internalName,'dust2night');assert.equal(m.workshopMapName('"map_name" "foo;quit"'),null);});
+test('Night resolves map from a numeric VPK, skips preloads, broken or ambiguous trees',async t=>{
+ const root=await fs.mkdtemp(path.join(os.tmpdir(),'night-vpk-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));
+ const game=path.join(root,'steamapps','common','CS2','game','csgo'),id='3447707473';
+ const dir=path.join(root,'steamapps','workshop','content','730',id),file=path.join(dir,id+'.vpk');
+ await fs.mkdir(dir,{recursive:true});
+ const get=()=>m.resolveWorkshopName(game,'',id);
+ for(const version of [1,2]){
+  const h=Buffer.alloc(version===1?12:28),entry=Buffer.alloc(20);
+  h.writeUInt32LE(0x55aa1234);h.writeUInt32LE(version,4);
+  entry.writeUInt16LE(65535,16);entry.writeUInt16LE(2,4);
+  async function pack(...names){
+   const tree=Buffer.concat([Buffer.from('vmap_c\0maps\0'),...names.flatMap(n=>[Buffer.from(n+'\0'),entry]),Buffer.alloc(3)]);
+   h.writeUInt32LE(tree.length,8);await fs.writeFile(file,Buffer.concat([h,tree]));
+  }
+  await pack('de_Dust2_N');assert.equal(await get(),'de_dust2_n');
+  await pack('night','second');assert.equal(await get(),null);
+  await pack('de_dust2');assert.equal(await get(),null);
+  await pack('bad;quit');assert.equal(await get(),null);
+  h.writeUInt32LE(0xffffffff,8);await fs.writeFile(file,h);assert.equal(await get(),null);
+ }
+});

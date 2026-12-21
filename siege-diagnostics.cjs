@@ -59,7 +59,15 @@ async function diagnostic({game,network,role,version,log,map="de_dust2"}){
  const consolePath=path.join(game,'console.log'),start=new Date().toISOString();
  const prev=await fileState(consolePath),before=await componentLogs(game);
  let at=prev?.size||0,restored=false;const flags=new Set();
- const code=s=>flags.add(s);
+ const code=s=>{
+  if(s.startsWith('workshop_'))for(const k of ['workshop_menu','workshop_day','workshop_other_name','workshop_other_id','workshop_match'])flags.delete(k);
+  if(s==='host_map_end'||s==='host_local_full'&&flags.has('host_map_end')){
+   for(const k of ['local','host_map_end','host_local_full','request','accepted','drop_after_join','drop_before_join','workshop_match','workshop_other_id','workshop_other_name','workshop_menu','workshop_day'])flags.delete(k);
+  }
+  if(s==='local'||s==='host_local_full')flags.delete('host_map_end');
+  if(s.startsWith('workshop_')&&s!=='workshop_match')flags.delete('accepted');
+  return flags.add(s);
+ };
  function reader(tag){
   let partial='';
   return chunk=>{
@@ -151,6 +159,8 @@ async function diagnostic({game,network,role,version,log,map="de_dust2"}){
   if(/^\S+ fort49 \w+ custom/.test(s))code('model_spawned');
   if(/^\S+ fort49 stock/.test(s))code('stock_spawned');
   if(/^\S+ fort49 fallback/.test(s))code('model_rejected');
+  if(/^\S+ spirit end (clear|embedded)$/.test(s))code(s.endsWith('clear')?'ghost_clear':'ghost_in_wall');
+  if(/^\S+ spirit fade /.test(s))code('ghost_fade_error');
   if(/^\S+ shield:/.test(s))code('shield_error');
   if(/^\S+ load entered/.test(s))code('bridge');
   if(/^\S+ HOST40 phase=/.test(s)){
@@ -180,6 +190,10 @@ async function diagnostic({game,network,role,version,log,map="de_dust2"}){
    if(has('join_timeout'))return 'CS2 не дождалась ответа при входе на карту.';
    if(has('drop_before_join'))return 'CS2 отключила хоста до завершения входа на карту.';
    if(has('host_disconnect')||has('drop_after_join'))return 'Клиент CS2 отключился до подтверждения стройки.';
+   if(has('workshop_day'))return 'Загружен обычный Dust II. Ожидаю выбранную карту Мастерской.';
+   if(has('workshop_menu'))return 'CS2 вернулась в меню. Используй «Команда для консоли» для повторного запуска карты.';
+   if(has('workshop_other_id'))return 'CS2 запустила другой пакет Мастерской.';
+   if(has('workshop_other_name'))return 'Вход подтверждён, но имя карты не совпало с выбранной картой Мастерской.';
    if(has('host_map_end'))return 'Карта закрылась до подтверждения стройки.';
    if(has('no_local_player')&&!has('local'))return 'На карте есть игроки, но KokkBridge не распознал локального хоста.';
    if(has('empty_map')&&has('gate')&&!has('local'))return 'Карта запущена, но игрок ещё не вошёл.';

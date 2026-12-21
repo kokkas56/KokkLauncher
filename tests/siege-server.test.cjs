@@ -310,3 +310,34 @@ test('VPN bind requires a LAN launch and a valid adapter address',async()=>{
  for(const [mode,ip] of [['internet','26.1.2.3'],['solo','26.1.2.3'],['lan','1.2.3.4'],['lan','26.1.2.3;exit']])
   await assert.rejects(server.prepare('','',mode,pass,keys.defaults,null,null,null,ip),/Radmin VPN/);
 });
+test('Night accepts the short Workshop alias, verifies item and uses a different solo retry',async t=>{
+ const {game}=await fixture(t),id='3447707473',selection={map:'de_dust2_night',workshopId:id};
+ await fs.writeFile(path.join(game,'cfg','fenix_kokk.cfg'),'bind F6 fenix_menu\n');
+ const params=internalName=>require('../siege-server.cjs').fenixParameters(game,'','solo',pass,keys.defaults,'host.cfg','guard.cfg',{...selection,internalName});
+ const unknown=await params(null),known=await params('de_dust2_n');
+ assert.deepEqual(unknown.clientArgs.slice(-4),['+host_workshop_map',id,'+exec_async','host']);
+ assert.equal(unknown.retry,'map_workshop '+id+'; exec_async host');
+ assert.equal(known.retry,'host_workshop_map '+id+'; exec_async host');
+ for(const name of ['de_dust2_n','maps/DE_DUST2_N.vpk','workshop/'+id,'workshop/'+id+'/maps/night.vmap_c'])
+  assert.ok(heartbeat(ping(1).replace('de_dust2',name),selection),name);
+ for(const name of ['de_dust2','workshop/9222222222/de_dust2_n','workshop/'+id+'/../night','lobby_mapveto'])
+  assert.equal(heartbeat(ping(1).replace('de_dust2',name),selection),null,name);
+});
+test('Night changing map before local_full still requests FENIX and diagnoses a subsequent map_end',async t=>{
+ const {game}=await fixture(t),log=path.join(game,'test-night.log'),map='de_dust2_night',events=[];
+ const diag=await diagnostic({game,network:'solo',role:'fenix',version:'0.4.16',log,map});
+ const setup={solo:true,fenix:true,selection:{map,workshopId:'3447707473'},log,diag,clientArgs:['game'],
+  ready:async()=>events.push('ready'),command:async r=>events.push(r),clean:async()=>{}};
+ const night=ping(1).replace('de_dust2','de_dust2_n');
+ let clock=0;
+ const s=await startSession({setup,role:'fenix',launchClient:async()=>fs.writeFile(log,'time FENIX411 map_end\n'+ping(0)+'time FENIX411 local_full\n'+ping(1)),
+  hasClient:async()=>clock<5000,notify(){},done(){},now:()=>clock,delay:async()=>{
+   clock+=1000;if(clock>11000)throw Error('timeout');
+   if(clock===1000){assert.match(diag.report(),/workshop_day/);assert.deepEqual(events,[]);await fs.appendFile(log,night);}
+   if(clock===2000)await fs.appendFile(log,night.replace('phase=waiting','phase=fenix'));
+  }});
+ await s.finished;
+ assert.deepEqual(events,['ready','fenix']);assert.ok(s.joined&&diag.confirmed());
+ assert.match(diag.report(),/workshop_match/);assert.doesNotMatch(diag.report(),/host_map_end|workshop_day/);
+ diag.line('time FENIX411 map_end');assert.match(diag.message(),/Карта закрылась/);
+});

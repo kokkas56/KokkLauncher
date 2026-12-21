@@ -94,8 +94,39 @@ function workshopMapName(text){
  }
  return names.size===1?[...names][0]:null;
 }
+// Workshop packages are often named <item>.vpk. Read only the bounded
+// directory tree, never inflate assets or pass arbitrary paths to CS2.
+async function vpkMaps(file){
+ const h=await fs.open(file,'r');
+ try{
+  const hdr=Buffer.alloc(28);
+  if((await h.read(hdr,0,28,0)).bytesRead<12||hdr.readUInt32LE(0)!==0x55aa1234)return [];
+  const v=hdr.readUInt32LE(4),size=hdr.readUInt32LE(8);
+  if((v!==1&&v!==2)||!size||size>8388608)return [];
+  const tree=Buffer.alloc(size);
+  if((await h.read(tree,0,size,v===1?12:28)).bytesRead!==size)return [];
+  let i=0;
+  function token(){
+   const end=tree.indexOf(0,i);
+   if(end<0||end-i>1024)throw Error('VPK tree');
+   const word=tree.toString('utf8',i,end).toLowerCase();i=end+1;return word;
+  }
+  const found=new Set();
+  for(let ext=token();ext;ext=token()){
+   for(let dir=token();dir;dir=token()){
+    for(let leaf=token();leaf;leaf=token()){
+     if(i+18>size||tree.readUInt16LE(i+16)!==65535)return [];
+     i+=18+tree.readUInt16LE(i+4);
+     if(dir==='maps'&&['vmap_c','vmap','vpk'].includes(ext)&&/^[a-z0-9_][a-z0-9_-]{0,127}$/.test(leaf))found.add(leaf);
+    }
+   }
+  }
+  return [...found];
+ }finally{await h.close()}
+}
 async function resolveWorkshopName(game,steam,item){
- const names=new Set();
+ const names=new Set(),indexed=new Set(),loose=new Set();
+ let budget=8;
  for(const root of await workshopRoots(game,steam)){
   const dir=path.join(root,item);
   for(const sub of [dir,path.join(dir,'maps'),path.join(dir,'content'),path.join(dir,'content','maps')]){
@@ -103,20 +134,25 @@ async function resolveWorkshopName(game,steam,item){
     if(!entry.isFile())continue;
     if(entry.name.toLowerCase()==='publish_data.txt'){
      try{const p=path.join(sub,entry.name);const st=await fs.stat(p);if(st.size<=128*1024){const name=workshopMapName(await fs.readFile(p,'utf8'));if(name)names.add(name);}}catch{}
-    }else if(sub.endsWith(path.sep+'maps')&&/\.vpk$/i.test(entry.name)){
-     const name=fileMap(entry);if(validId(name))names.add(name);
+    }else if(/\.vpk$/i.test(entry.name)&&!/_\d{3}\.vpk$/i.test(entry.name)){
+     const name=fileMap(entry).replace(/_dir$/,'');
+     if(validId(name))loose.add(name);
+     if(budget-- > 0)try{for(const n of await vpkMaps(path.join(sub,entry.name)))indexed.add(n);}catch{}
     }
    }
   }
  }
- return names.size===1?[...names][0]:null;
+ const source=indexed.size?indexed:names.size?names:loose;
+ const result=source.size===1?[...source][0]:null;
+ if(item===workshopItems.de_dust2_night&&result==='de_dust2')return null;
+ return result;
 }
 function launchArgs(map,workshopId=null,internalName=null,shared=false){
  if(!validId(map))throw Error('Недопустимое название карты');
  if(!workshopId)return ['+map',map];
  if(!/^\d{5,20}$/.test(workshopId))throw Error('Некорректный Workshop ID');
  if(internalName!==null&&!/^[a-z0-9_][a-z0-9_-]{0,127}$/i.test(internalName))throw Error('Некорректное имя Workshop карты');
- return shared?['+host_workshop_map',workshopId]:['+map_workshop',workshopId,...(internalName?[internalName]:[])];
+ return shared||workshopId===workshopItems.de_dust2_night&&!internalName?['+host_workshop_map',workshopId]:['+map_workshop',workshopId,...(internalName?[internalName]:[])];
 }
 function modeFor(id){return mapInfo(id).mode==='wingman'?['0','2']:id.startsWith('ar_')?['1','0']:['0','1'];}
 async function validateMap(game,id,steam=''){

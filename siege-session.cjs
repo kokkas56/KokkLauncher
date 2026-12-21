@@ -37,7 +37,17 @@ async function startSolo({setup,role,launchClient,hasClient,notify,done,delay,no
    try{
     for(const line of await readLog(setup.log,cursor)){
      setup.diag?.line(line);
+     if(setup.fenix&&/^\S+ FENIX411 map_end\s*$/.test(line)){
+      session.joined=false;nextRequest=0;mapSince=null;
+     }
      const status=heartbeat(line,setup.selection);
+     if(setup.fenix&&setup.selection?.workshopId){
+      const mismatch=/^\S+ HOST40 phase=\w+ map=(\S+) private=1 players=\d+ local=1 nav=[01] gate=1 director=[01]\s*$/.exec(line);
+      if(mismatch){
+       const name=mismatch[1].toLowerCase();
+       diag?.code(status?'workshop_match':name==='de_dust2'?'workshop_day':/^lobby|^background|^menu/.test(name)?'workshop_menu':/^workshop[\\/]/.test(name)?'workshop_other_id':'workshop_other_name');
+      }
+     }
      if(!status){
       const report=line.match(/^\S+ HOST40 (?!phase=)(.+)/);
       if(report)notify(report[1].slice(0,200));

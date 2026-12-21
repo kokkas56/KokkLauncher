@@ -6,8 +6,8 @@ const pack=require('./pack.cjs'),sessions=require('./private-session.cjs');
 const {toggleMetaMod}=require('./game-mode.cjs');
 const packHash='e1a8f1ce24e670031637e6fe5ac794e6d80806a05f9939c5eecbbcd1744dad13';
 const pluginHashes={
- 'KokkBridge.dll':'82388ce5244fe86ee5c4579af57ea34849a0ec9089c85721fc3efe13f83af231',
- 'KokkBridge.deps.json':'36fb44e38d79bc2abb870f553cceb507333262820b66258db7a1be12f9100d77'
+ 'KokkBridge.dll':'dc8990eeed8dd0dcf083fbc8f0bd77b7444d27d49df909dd042459a22f4a0f01',
+ 'KokkBridge.deps.json':'ca114dd9b053a0683861d6701ebbebee76f4530f1afb1ba21a08e33bf4d47ce3'
 };
 const plugin='addons/counterstrikesharp/plugins/KokkBridge';
 const port=27016;
@@ -202,6 +202,7 @@ async function fenixParameters(game,resources,network,pass,bind,host,guard,selec
  const {map,workshopId=null,internalName=null,settings=null}=selection;
  const [type,mode]=maps.modeFor(map);
  const launch=maps.launchArgs(map,workshopId,internalName,shared);
+ const retry=workshopId&&!shared?(launch[0]==='+host_workshop_map'?['+map_workshop',workshopId]:['+host_workshop_map',workshopId]):launch;
  const source=path.join(game,'cfg','fenix_kokk.cfg'),info=await stat(source);
  if(info&&(!info.isFile()||info.size>2097152||!info.size))throw Error('Проверь fenix_kokk.cfg в папке cfg.');
  // One client-side async file. Nested exec_async can leave CS2 with just the
@@ -231,7 +232,7 @@ async function fenixParameters(game,resources,network,pass,bind,host,guard,selec
   '+sv_lan',String(Number(lan)),'+game_type',type,'+game_mode',mode,'+sv_cheats','1',...launch,'+exec_async',stem];
  return {solo:true,fenix:true,selection,config,guard:shared?protect+'echo KOKK_GUARD_411\r\n':'',args:[],clientArgs:args,
    reload:'sv_cheats 1; exec_async '+stem,
-   retry:(shared?'exec '+guard+'; ':'')+launch.join(' ').slice(1)+'; exec_async '+stem,join:'',connect:''};
+   retry:(shared?'exec '+guard+'; ':'')+retry.join(' ').slice(1)+'; exec_async '+stem,join:'',connect:''};
 }
 async function prepare(game,resources,network,pass,bind,progress,assertIdle,selection=null,vpn=''){
  if(vpn&&(network!=='lan'||!sessions.isRadminIP(vpn)))throw Error('Проверь адаптер Radmin VPN.');
@@ -286,10 +287,14 @@ async function prepare(game,resources,network,pass,bind,progress,assertIdle,sele
 function heartbeat(line,selection=null){
  const m=line.match(/^\S+ HOST40 phase=(\w+) map=(\S+) private=1 players=(\d+) local=([01]) nav=([01]) gate=1 director=([01])\s*$/);
  if(!m)return null;
- const name=m[2].replaceAll('\\','/').toLowerCase();
+ const raw=m[2].replaceAll('\\','/').toLowerCase();
  const item=selection?.workshopId;
- const workshop=item&&name.startsWith('workshop/'+item+'/')&&/^[a-z0-9_-]{1,128}$/.test(name.split('/').slice(2).join('/'));
- if(name!==(selection?.map||'de_dust2')&&name!==selection?.internalName&&!workshop)return null;
+ const name=item?raw.replace(/^maps\//,'').replace(/\.(?:vmap_c|vmap|vpk)$/,''):raw;
+ const night=selection?.map==='de_dust2_night'&&item==='3447707473';
+ if(item&&name.startsWith('workshop/')){
+  const path=name.match(/^workshop\/(\d{5,20})(?:\/(?:maps\/)?([a-z0-9_][a-z0-9_-]{0,127}))?$/);
+  if(!path||path[1]!==item)return null;
+ }else if(night&&name==='de_dust2'||name!==(selection?.map||'de_dust2')&&name!==selection?.internalName&&!(night&&name==='de_dust2_n'))return null;
  return {phase:m[1],players:Number(m[3]),local:m[4]==='1',nav:m[5]==='1',director:m[6]==='1'};
 }
 module.exports={fenixParameters,ensureCore,visit,packHash,port,parameters,validate,verify,mount,recover,prepare,heartbeat};
