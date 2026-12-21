@@ -272,8 +272,8 @@ $('joinAddress').addEventListener('paste',event=>{
  if(!/^password\b/i.test(text)&&!text.includes(';'))return;
  event.preventDefault();
  setJoinModels(false);
- const custom=text.startsWith('echo KOKK_0413; ');
- const match=/^password ([a-f0-9]{32}); connect ((?:\d{1,3}\.){3}\d{1,3}:\d{1,5})$/.exec(custom?text.slice('echo KOKK_0413; '.length):text);
+ const custom=text.startsWith('echo KOKK_0425; ');
+ const match=/^password ([a-f0-9]{32}); connect ((?:\d{1,3}\.){3}\d{1,3}:\d{1,5})$/.exec(custom?text.slice('echo KOKK_0425; '.length):text);
  $('joinPassword').value='';$('joinAddress').value='';
  if(!match){$('quickStatus').textContent='Скопируй приглашение заново через «Вход для друга».';return}
  setJoinModels(custom);

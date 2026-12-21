@@ -6,8 +6,8 @@ const pack=require('./pack.cjs'),sessions=require('./private-session.cjs');
 const {toggleMetaMod}=require('./game-mode.cjs');
 const packHash='e1a8f1ce24e670031637e6fe5ac794e6d80806a05f9939c5eecbbcd1744dad13';
 const pluginHashes={
- 'KokkBridge.dll':'40c301f7d8acfb17104f674a2111f592d516c29ef44b1e8cde6713a8ecad8cef',
- 'KokkBridge.deps.json':'429caa348b2766afe41115c3f096d2c2637ff180810788f1a74b9fe8be1b5d5f'
+ 'KokkBridge.dll':'1312b788c46147bf79b9966a3ed3deb0b3053f6a38a48456451f37baa2cc15fa',
+ 'KokkBridge.deps.json':'97324a1c4a09cfb620290dc195ef750fa4874ae734158c259b1ea3ed700c7e79'
 };
 const plugin='addons/counterstrikesharp/plugins/KokkBridge';
 const port=27016;
@@ -309,7 +309,7 @@ async function prepare(game,resources,network,pass,bind,progress,assertIdle,sele
   const modelMode=await kit.prepareModels(p,network==='lan'&&useKit?'local':network,progress);
   if(network==='lan'&&useKit&&modelMode!=='custom')
    throw Error(kit.status[modelMode]+'. Выбери «Стандартные модели» при повторном запуске или проверь инструменты CS2.');
-  if(modelMode==='custom')await pack.atomicWrite(modelsFile,'fort0413');
+  if(modelMode==='custom')await pack.atomicWrite(modelsFile,'fort0425');
   progress(kit.status[modelMode]);
   if(network==='internet')await pack.atomicWrite(net,sessions.internetMarker(pass));
   if(vpn)await pack.atomicWrite(net,sessions.radminMarker(pass,vpn));

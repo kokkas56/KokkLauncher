@@ -36,7 +36,7 @@ async function copyLanInvite(address){
  if(lanSession.mode==='internet'&&!address)throw Error('Укажи внешний IPv4-адрес хоста.');
  const r=await exec('tasklist.exe',['/FI','IMAGENAME eq cs2.exe','/FO','CSV','/NH'],{windowsHide:true});
  if(!/"cs2\.exe"/i.test(r.stdout)){lanSession=null;throw Error('CS2 не запущена.');}
- const invite=(lanSession.custom?'echo KOKK_0413; ':'')+sessions.invite(address,lanSession.password,lanSession.port||LAN_PORT);
+ const invite=(lanSession.custom?'echo KOKK_0425; ':'')+sessions.invite(address,lanSession.password,lanSession.port||LAN_PORT);
  clipboard.writeText(invite);if(lanSession.port)lastSiegeCopy=invite;
  return {message:'Команда подключения скопирована. Отправь её только приглашённым друзьям.'};
 }

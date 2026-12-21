@@ -38,13 +38,12 @@ test('catalog authorizes only its current main frame, consumes a single choice a
  await fs.unlink(ui);await ctl.tick();assert.ok(windows[1].dead);
  await ctl.stop();assert.equal(handler,null);
 });
-test('blueprints use installed meshes or built-in emplacements',async()=>{
+test('blueprints use installed meshes including both emplacements',async()=>{
  const root=path.join(__dirname,'..'),script=await fs.readFile(path.join(root,'catalog.cjs'),'utf8');
  const models=require('../fort-models.cjs').models;
  const cards=[...script.matchAll(/^ \['([a-z]+)','[^']+',(\d+),/gm)].filter(m=>+m[2]);
  assert.equal(cards.length,17);assert.equal(new Set(cards.map(m=>m[1])).size,17);
  for(const [,kind] of cards){
-  if(['turret','mortar'].includes(kind)){assert.ok(script.includes("type==='"+kind+"'"));continue}
   assert.ok(models.includes(kind==='closed'?'leaf':kind));
   assert.ok((await fs.stat(path.join(root,'fort-kit',kind+'.png'))).size>5000);
  }
