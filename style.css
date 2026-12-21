@@ -165,3 +165,9 @@ article{background:linear-gradient(150deg,#34313aaf,#24242bd9);border-color:#fff
 #fenixTools #fenixInvite:disabled{background:#ffffff09;color:#d4c7c9;border-color:#ffffff30;opacity:1}
 #inviteState{font-size:12px;color:#e3d3cc;line-height:1.35;flex:1 1 175px}
 #inviteState.ready{color:#a7e1bc}
+
+.visitTools{display:flex;align-items:center;gap:8px 18px;flex-wrap:wrap;margin-top:12px}
+.visitTools label{display:flex;align-items:center;gap:7px;cursor:pointer;font-size:12px;color:#ded6d0}
+.visitTools input{width:15px;height:15px;margin:0;accent-color:#b43c43}
+.visitTools button{font-size:12px;padding:8px 12px}
+#joinPanel #joinResult{color:#ffdc95}

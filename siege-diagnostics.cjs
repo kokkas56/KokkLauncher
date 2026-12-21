@@ -58,8 +58,10 @@ async function componentLogs(game){
 async function diagnostic({game,network,role,version,log,map="de_dust2"}){
  const consolePath=path.join(game,'console.log'),start=new Date().toISOString();
  const prev=await fileState(consolePath),before=await componentLogs(game);
- let at=prev?.size||0,restored=false;const flags=new Set();
+ let at=prev?.size||0,restored=false,peerIssue=null;const flags=new Set();
  const code=s=>{
+  if(s==='host_map_end'||s==='host_peer_full')peerIssue=null;
+  if(s==='host_map_end')flags.delete('host_peer_full');
   if(s.startsWith('workshop_'))for(const k of ['workshop_menu','workshop_day','workshop_other_name','workshop_other_id','workshop_match'])flags.delete(k);
   if(s==='host_map_end'||s==='host_local_full'&&flags.has('host_map_end')){
    for(const k of ['local','host_map_end','host_local_full','request','accepted','drop_after_join','drop_before_join','workshop_match','workshop_other_id','workshop_other_name','workshop_menu','workshop_day'])flags.delete(k);
@@ -130,6 +132,11 @@ async function diagnostic({game,network,role,version,log,map="de_dust2"}){
  }
  function line(s){
   s=s.trimEnd();
+  const mode=/^\S+ tick: lan=(True|False)\b/.exec(s);
+  if(mode){
+   flags.delete('sv_lan_1');flags.delete('sv_lan_0');
+   code(mode[1]==='True'?'sv_lan_1':'sv_lan_0');
+  }
   if(role==='fenix'){
    const event=/^\S+ FENIX411 (connect|local_full|peer_full|identity_unknown|map_end)\s*$/.exec(s);
    if(event)code('host_'+event[1]);
@@ -137,6 +144,7 @@ async function diagnostic({game,network,role,version,log,map="de_dust2"}){
    if(drop&&Number(drop[2])<=164){
     const reason=Number(drop[2]);
     code(drop[1]+'_drop_'+reason);
+    if(drop[1]==='peer'&&drop[3]==='0')peerIssue=require('./guest-report.cjs').reason('Disconnect reason: '+reason)||null;
     if(drop[1]==='local'){
      code(drop[3]==='1'?'drop_after_join':'drop_before_join');
      const detail=({49:'password_error',134:'password_error',135:'server_full',133:'lan_reject',72:'join_timeout',129:'lobby_reject',136:'lobby_reject',50:'lobby_reject',43:'client_mismatch',44:'client_mismatch',62:'client_mismatch',63:'map_mismatch',64:'map_mismatch',65:'map_mismatch'})[reason];
@@ -178,6 +186,7 @@ async function diagnostic({game,network,role,version,log,map="de_dust2"}){
  }
  function message(){
   const has=k=>flags.has(k);
+  if(role==='fenix'&&has('accepted')&&peerIssue)return 'Стройка подтверждена. Гость не вошёл. '+require('./guest-report.cjs').messages[peerIssue];
   if(role==='fenix'&&has('accepted')){
    if(has('fenix_unknown'))return 'Стройка подтверждена. CS2 не распознала fenix_menu. Перезапусти FENIX.';
    return has('f6_bind')?'Стройка подтверждена. Выполнена строка привязки F6.':has('fenix_end')?'Стройка подтверждена. Конфиг выполнен, проверь F6.':'Стройка подтверждена. Нет отметки о завершении конфига FENIX.';

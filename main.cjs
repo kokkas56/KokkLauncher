@@ -31,6 +31,7 @@ async function lanOptions(){
 async function copyLanInvite(address){
  if(!lanSession||!lanSession.confirmed||lanSession.game!==game||Date.now()>=lanSession.expires)throw Error('Нет подтверждённой приватной сессии.');
  if(lanSession.vpn&&(lanSession.vpn!==address||!(await lanOptions()).vpn.includes(address)))throw Error('Проверь подключение к Radmin VPN. Адрес хоста изменился или недоступен.');
+ if(lanSession.localIp&&lanSession.localIp!==address)throw Error('Адрес приглашения должен совпадать с выбранной сетью.');
  if(!lanSession.vpn&&lanSession.mode==='lan'&&!lanAddresses().includes(address))throw Error('Выбранный локальный адрес недоступен.');
  if(lanSession.mode==='internet'&&!address)throw Error('Укажи внешний IPv4-адрес хоста.');
  const r=await exec('tasklist.exe',['/FI','IMAGENAME eq cs2.exe','/FO','CSV','/NH'],{windowsHide:true});
@@ -77,7 +78,7 @@ async function autoGame(){
  return '';
 }
 function current(){return store.games[game]||null}
-async function status(){const adapters=await lanOptions();const mapInventory=await mapCatalog.installedMaps(game,steam);const mapInfo=Object.fromEntries(await Promise.all([...new Set([...mapCatalog.catalog.keys(),...mapInventory.ids])].map(async id=>[id,{...mapCatalog.mapInfo(id),capacity:await mapCatalog.mapCapacity(game,id,mapInventory.workshop[id]||null)}])));return {siegeKeys:keys.describe(store.siegeKeys),siegeSession:{fenix:!!dedicated?.setup?.fenix,lastFenix:!dedicated&&/\n(?:solo|lan|internet) \/ fenix \/ /.test(lastReport),report:!!lastReport,solo:!!dedicated?.setup?.solo,active:!!dedicated,joined:!!dedicated?.joined,ready:!!dedicated?.ready,message:siegeMessage,log:!!lastSiegeLog},mapInventory,mapInfo,game,installed:current()?.tag||'',latest:latest?.tag||'',notes:latest?.notes||'',packCheckError,lanAddresses:adapters.local,radmin:adapters.vpn,activeVpn:lanSession?.vpn||'',lanReady:Boolean(lanSession?.confirmed&&lanSession.game===game&&Date.now()<lanSession.expires),sessionMode:lanSession?.game===game?lanSession.mode:'solo',aiProfile:storedProfile(),profileEnabled:store.profileEnabled===true,trainingPresets:training.presets,trainingDefaults:training.defaults,appVersion:app.getVersion()}}
+async function status(){const adapters=await lanOptions();const mapInventory=await mapCatalog.installedMaps(game,steam);const mapInfo=Object.fromEntries(await Promise.all([...new Set([...mapCatalog.catalog.keys(),...mapInventory.ids])].map(async id=>[id,{...mapCatalog.mapInfo(id),capacity:await mapCatalog.mapCapacity(game,id,mapInventory.workshop[id]||null)}])));return {guestReport:!!visitReport,activeLan:lanSession?.localIp||'',siegeKeys:keys.describe(store.siegeKeys),siegeSession:{fenix:!!dedicated?.setup?.fenix,lastFenix:!dedicated&&/\n(?:solo|lan|internet) \/ fenix \/ /.test(lastReport),report:!!lastReport,solo:!!dedicated?.setup?.solo,active:!!dedicated,joined:!!dedicated?.joined,ready:!!dedicated?.ready,message:siegeMessage,log:!!lastSiegeLog},mapInventory,mapInfo,game,installed:current()?.tag||'',latest:latest?.tag||'',notes:latest?.notes||'',packCheckError,lanAddresses:adapters.local,radmin:adapters.vpn,activeVpn:lanSession?.vpn||'',lanReady:Boolean(lanSession?.confirmed&&lanSession.game===game&&Date.now()<lanSession.expires),sessionMode:lanSession?.game===game?lanSession.mode:'solo',aiProfile:storedProfile(),profileEnabled:store.profileEnabled===true,trainingPresets:training.presets,trainingDefaults:training.defaults,appVersion:app.getVersion()}}
 let guarded=false;
 async function ordinary(){
  if(!game||!steam)throw Error('Выбери папку CS2 и проверь Steam');
@@ -306,13 +307,13 @@ async function steamLaunch(args){
  await new Promise((ok,fail)=>{child.once('spawn',ok);child.once('error',fail)});child.unref();
 }
 const visits=new Set();
-let guestCatalog;
+let guestCatalog,visitReport;
 async function stopGuest(){const old=guestCatalog;guestCatalog=null;await old?.stop()}
 async function visitingCS2(){
  const r=await exec('tasklist.exe',['/FI','IMAGENAME eq cs2.exe','/FO','CSV','/NH'],{windowsHide:true,timeout:4000});
  return /"cs2\.exe"/i.test(r.stdout);
 }
-async function joinServer(address,password){
+async function joinServer(address,password,record=false){
  const layout=keys.read(store.siegeKeys);
  const guest=require('./guest-catalog.cjs');
  const settings=guest.setupVisit(address,password,layout.build,siegeServer.visit(address,password,layout));
@@ -326,8 +327,9 @@ async function joinServer(address,password){
  if(!(await fs.lstat(dir)).isDirectory())throw Error('Проверь папку cfg');
  const name='kokk_visit_'+crypto.randomBytes(16).toString('hex')+'.cfg',file=path.join(dir,name);
  const remove=async()=>{await fs.rm(file,{force:true});visits.delete(file)};
- await fs.writeFile(file,cfg,{flag:'wx',mode:0o600});visits.add(file);
- try{await steamLaunch(['-applaunch','730','-insecure','+exec',name])}
+ const report=await require('./guest-report.cjs').guestReport(game,address,record===true,os.networkInterfaces(),app.getVersion());
+ await fs.writeFile(file,report.prefix+cfg,{flag:'wx',mode:0o600});visits.add(file);
+ try{await steamLaunch(['-applaunch','730','-insecure',...(report.prefix?['-condebug']:[]),'+exec',name]);visitReport=report}
  catch(e){await remove();throw e}
  if(settings.host)try{guestCatalog=guest.startGuestCatalog(settings,require('electron'),progress,visitingCS2)}
  catch{progress('Для стройки доступна команда !buildtext.')}
@@ -358,16 +360,17 @@ async function quickSiege(role,network,options=null,adapter=null){
  }
  if(!game||!steam)throw Error('Проверь Steam и путь к CS2.');
  await assertClosed();
- let vpn='';
+ let vpn='',localIp='';
  if(network==='lan'){
   const choices=await lanOptions();
-  vpn=adapter??choices.vpn[0]??'';
+  if(selection&&choices.local.includes(adapter))localIp=adapter;
+  else vpn=adapter??choices.vpn[0]??'';
   if(typeof vpn!=='string'||(vpn&&!choices.vpn.includes(vpn)))throw Error('Адаптер Radmin VPN недоступен. Проверь подключение и повтори запуск.');
   if(!vpn&&!choices.local.length)throw Error('Подключись к сети Radmin VPN или к локальной сети.');
  }
  const shared=network==='internet'||network==='lan';
  if(shared){
-  const r=await dialog.showMessageBox(win,{type:'warning',message:selection?'Открыть тренировку FENIX со стройкой для друзей?':'Открыть частную «Осаду» для друзей?',detail:vpn?'Radmin VPN · '+vpn+' · UDP 27016. Друзья должны быть в той же сети Radmin VPN. Пароль создаётся автоматически. Без VAC, sv_cheats 1.':'Только доверенные игроки. Пароль создаётся автоматически. Без VAC, sv_cheats 1. Для интернета потребуется доступный UDP 27016. Настройки сети не меняются.',buttons:['Запустить','Отмена'],defaultId:1,cancelId:1});
+  const r=await dialog.showMessageBox(win,{type:'warning',message:selection?'Открыть тренировку FENIX со стройкой для друзей?':'Открыть частную «Осаду» для друзей?',detail:localIp?'Локальная сеть · '+localIp+' · UDP 27016. Используйте одну частную сеть. Пароль создаётся автоматически. Без VAC, sv_cheats 1.':vpn?'Radmin VPN · '+vpn+' · UDP 27016. Друзья должны быть в той же сети Radmin VPN. Пароль создаётся автоматически. Без VAC, sv_cheats 1.':'Только доверенные игроки. Пароль создаётся автоматически. Без VAC, sv_cheats 1. Для интернета потребуется доступный UDP 27016. Настройки сети не меняются.',buttons:['Запустить','Отмена'],defaultId:1,cancelId:1});
   if(r.response!==0)return;
  }
  await startSteam();await assertClosed();if(network!=='solo')await freePort(network);
@@ -380,17 +383,18 @@ async function quickSiege(role,network,options=null,adapter=null){
   if(await pack.metamodStatus(game)!=='inactive')throw Error('Проверь исходный gameinfo.gi. Для запуска нужна обычная CS2 с отключённым MetaMod.');
   const assertIdle=async()=>{if(await clientPresent(-1)!==false)throw Error('Закрой CS2 перед запуском.')};
   if(vpn&&!(await lanOptions()).vpn.includes(vpn))throw Error('Пропало подключение к Radmin VPN.');
-  setup=await siegeServer.prepare(game,resources,network,pass,layout,progress,assertIdle,selection,vpn);
+  if(localIp&&!lanAddresses().includes(localIp))throw Error('Выбранная сеть недоступна.');
+  setup=await siegeServer.prepare(game,resources,network,pass,layout,progress,assertIdle,selection,vpn,localIp);
   await stopGuest();
   const catalog=require('./siege-catalog.cjs').startCatalog(setup,require('electron'),siegeNotice);
   const unmount=setup.clean;
   setup.clean=async()=>{try{await catalog.stop()}finally{await unmount()}};
   lastSiegeLog=setup.dir;
   setup.diag=await require('./siege-diagnostics.cjs').diagnostic({game,network,role,map:selection?.map,version:app.getVersion(),log:setup.log});
-  setup.diag.code('prepared');setup.diag.code('core_checked');setup.diag.code('models_'+setup.modelMode);
+  setup.diag.code('prepared');if(vpn||localIp)setup.diag.code(vpn?'radmin_selected':'lan_selected');setup.diag.code('core_checked');setup.diag.code('models_'+setup.modelMode);
   await recordLaunch(setup.diag);
   await assertIdle();
-  if(shared)lanSession={confirmed:false,game,vpn,password:pass,mode:network,port:siegeServer.port,expires:Date.now()+12*3600*1000};
+  if(shared)lanSession={confirmed:false,game,vpn,localIp,password:pass,mode:network,port:siegeServer.port,expires:Date.now()+12*3600*1000};
   dedicated=await startSession({
    setup,role,hasClient:clientPresent,
    launchServer:require('./siege-host.cjs').launchHost,
@@ -432,7 +436,13 @@ else app.whenReady().then(async()=>{
   try{await save()}catch(error){store.siegeKeys=previous;throw error}
   return store.siegeKeys;
  }));
- bind('siege-join',(address,password)=>exclusive(()=>joinServer(address,password)));
+ bind('siege-join',(address,password,record)=>exclusive(()=>joinServer(address,password,record)));
+ bind('guest-report',async()=>{
+  if(!visitReport)throw Error('Сначала подключись через «Войти на сервер».');
+  const result=await visitReport.collect();
+  clipboard.writeText(result.text);
+  return {message:'Отчёт входа скопирован. '+result.message};
+ });
  bind('quick-siege',(role,mode,options,adapter)=>exclusive(()=>quickSiege(role,mode,options,adapter)));
  bind('siege-stop',()=>exclusive(async()=>{if(dedicated?.setup.solo)throw Error('Для завершения соло закрой CS2.');if(dedicated){await dedicated.stop();await dedicated.finished;}}));
  bind('siege-log',async()=>{if(lastSiegeLog)await shell.openPath(lastSiegeLog)});

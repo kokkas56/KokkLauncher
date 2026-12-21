@@ -28,7 +28,9 @@ function networkChoices(s){
  select.replaceChildren();
  for(const ip of new Set([...(s.activeVpn?[s.activeVpn]:[]),...vpns]))select.add(new Option('Radmin VPN · '+ip,ip));
  if(s.lanAddresses?.length||!select.length)select.add(new Option('Обычная локальная сеть',''));
- if(active)select.value=s.activeVpn||'';
+ for(const ip of new Set([...(s.activeLan?[s.activeLan]:[]),...(s.lanAddresses||[])]))
+  select.add(new Option('LAN · '+ip,ip));
+ if(active)select.value=s.activeVpn||s.activeLan||'';
  else if([...select.options].some(o=>o.value===previous)&&(previous||select.dataset.manual))select.value=previous;
  select.disabled=!!active||busy;
 }
@@ -46,7 +48,7 @@ function fenixControls(){
  const key=lastStatus.siegeKeys?.current?.build;
  const mode=q.active?lastStatus.sessionMode:$('sessionMode').value;
  const shared=['lan','internet'].includes(mode)&&(!q.active||q.fenix);
- $('fenixAdapterBox').hidden=mode!=='lan'||!shared||!(lastStatus.radmin?.length||lastStatus.activeVpn);
+ $('fenixAdapterBox').hidden=mode!=='lan'||!shared||!(lastStatus.radmin?.length||lastStatus.activeVpn||lastStatus.lanAddresses?.length||lastStatus.activeLan);
  $('fenixTools').hidden=!shared&&!q.fenix&&!q.lastFenix;
  $('fenixRetry').hidden=!q.fenix||!q.active;
  $('fenixRetry').textContent=q.joined?'Скопировать перезапуск FENIX':'Команда для консоли';
@@ -86,7 +88,7 @@ function updateMap(){
 }
 let lastStatus={};
 function renderLan(s){
- const select=$('lanAddress'),old=select.value;select.replaceChildren();for(const address of s.activeVpn?[s.activeVpn]:s.lanAddresses||[]){const o=document.createElement('option');o.value=address;o.textContent=s.activeVpn?'Radmin VPN · '+address:address;select.append(o);}if([...select.options].some(o=>o.value===old))select.value=old;
+ const select=$('lanAddress'),old=select.value;select.replaceChildren();for(const address of s.activeVpn?[s.activeVpn]:s.activeLan?[s.activeLan]:s.lanAddresses||[]){const o=document.createElement('option');o.value=address;o.textContent=s.activeVpn?'Radmin VPN · '+address:address;select.append(o);}if([...select.options].some(o=>o.value===old))select.value=old;
  const chosen=$('sessionMode').value,active=s.lanReady?s.sessionMode:chosen,online=active==='internet';
  $('lanInvite').hidden=chosen==='solo'&&!s.lanReady;
  $('lanAddressBox').hidden=online;$('internetAddressBox').hidden=!online;
@@ -238,6 +240,8 @@ function renderQuick(s){
  $('quickInvite').hidden=!q.active||!s.lanReady;
  $('quickLog').hidden=!q.log;
  $('quickStop').hidden=!q.active||!!q.solo;
+ $('joinReport').hidden=!s.guestReport;
+ $('joinReport').disabled=busy||!s.guestReport;
  $('joinSubmit').disabled=busy||!s.game||!!q.active||!!changedKeys()||!!keyCapture;
  $('quickStatus').textContent=quickError||q.message||(!s.game?'Выбери папку CS2 в настройках.':'Стройка — песочница. FENIX + стройка — тренировка в клиенте CS2 с меню на F6.');
  if(q.active)for(const id of ['play','choose','install','supply','ordinary','importPack','repair','rollback','appUpdate'])$(id).disabled=true;
@@ -273,11 +277,17 @@ $('joinSubmit').onclick=()=>run(async()=>{
  quickError='';quickBusy=true;
  $('quickStatus').textContent='Подключаюсь через Steam…';
  try{
-  const request=window.kokk.joinServer($('joinAddress').value,$('joinPassword').value);
+  $('joinResult').hidden=true;
+  const request=window.kokk.joinServer($('joinAddress').value,$('joinPassword').value,...($('joinRecord').checked?[true]:[]));
   $('joinPassword').value='';
   const result=await request;quickError=result.message;return result;
  }catch(e){quickError=e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/,'');throw e}
  finally{quickBusy=false}
+});
+$('joinReport').onclick=()=>run(async()=>{
+ const r=await window.kokk.guestReport();
+ $('joinResult').textContent=r.message;$('joinResult').hidden=false;
+ return r;
 });
 $('quickStop').onclick=()=>run(async()=>{quickError='';$('quickStatus').textContent='Завершаю сервер…';return window.kokk.siegeStop()});
 $('quickLog').onclick=()=>run(()=>window.kokk.siegeLog());

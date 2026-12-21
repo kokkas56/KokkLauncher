@@ -234,7 +234,8 @@ async function fenixParameters(game,resources,network,pass,bind,host,guard,selec
    reload:'sv_cheats 1; exec_async '+stem,
    retry:(shared?'exec '+guard+'; ':'')+retry.join(' ').slice(1)+'; exec_async '+stem,join:'',connect:''};
 }
-async function prepare(game,resources,network,pass,bind,progress,assertIdle,selection=null,vpn=''){
+async function prepare(game,resources,network,pass,bind,progress,assertIdle,selection=null,vpn='',localIp=''){
+ if(localIp&&(vpn||!selection||network!=='lan'||!sessions.adapters({selected:[{family:'IPv4',address:localIp}]}).local.includes(localIp)))throw Error('Проверь адрес локальной сети.');
  if(vpn&&(network!=='lan'||!sessions.isRadminIP(vpn)))throw Error('Проверь адаптер Radmin VPN.');
  validate('build',network,bind);
  sessions.invite('127.0.0.1',pass,port);
@@ -253,6 +254,10 @@ async function prepare(game,resources,network,pass,bind,progress,assertIdle,sele
   // Radmin peers can live on different /24s. Use an authenticated match on the selected interface.
   const transport=vpn?'internet':network;
   params=selection?await fenixParameters(game,resources,transport,pass,bind,path.basename(cfg),path.basename(joinFile),selection):parameters(transport,pass,bind,path.basename(cfg),path.basename(joinFile));
+  if(localIp){
+   params.clientArgs.splice(params.clientArgs.indexOf('-port'),0,'-ip',localIp);
+   params.config+='\r\n'+params.guard;
+  }
   if(vpn){
    const args=selection?params.clientArgs:params.args;
    args.splice(args.indexOf('-port'),0,'-ip',vpn);
