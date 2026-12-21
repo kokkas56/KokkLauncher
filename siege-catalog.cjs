@@ -7,7 +7,7 @@ function parseRequest(s){
  const m=/^([a-f0-9]{32}) (-1|[0-9]{1,9}) ([0-9]|[1-3][0-9]|40)$/.exec(s);
  return m?{id:m[1],cash:m[2],left:m[3]}:null;
 }
-function startCatalog({dir,selection,modelMode='missing'},{ipcMain,BrowserWindow,screen},notice){
+function startCatalog({dir,channel:remote,selection,modelMode='missing'},{ipcMain,BrowserWindow,screen},notice){
  const file=key=>path.join(dir,'kokk_catalog_'+key+'.txt');
  let closed=false,win=null,active='',consumed='',busy=null,saving=null;
  function dismiss(){
@@ -15,6 +15,7 @@ function startCatalog({dir,selection,modelMode='missing'},{ipcMain,BrowserWindow
   if(old&&!old.isDestroyed())old.destroy();
  }
  async function request(){
+  if(remote)return remote.request();
   const st=await fs.lstat(file('ui')).catch(()=>null);
   if(!st?.isFile()||st.size>64)return null;
   return parseRequest(await fs.readFile(file('ui'),'utf8').catch(()=>''));
@@ -23,7 +24,8 @@ function startCatalog({dir,selection,modelMode='missing'},{ipcMain,BrowserWindow
   if(closed||!id||id!==active||saving||!actions.has(kind))return false;
   saving=(async()=>{
    if((await request())?.id!==id||closed||id!==active)return false;
-   await atomicWrite(file('choice'),id+' '+kind);
+   if(remote){if(!await remote.send(id,kind))return false;}
+   else await atomicWrite(file('choice'),id+' '+kind);
    consumed=id;dismiss();return true;
   })();
   try{return await saving}catch{notice('Не удалось передать выбор. Закрой каталог и напиши !buildtext в чате.');return false}finally{saving=null}

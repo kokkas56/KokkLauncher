@@ -49,5 +49,24 @@ test('every selectable blueprint has a thumbnail and an installable mesh',async(
  }
  assert.equal(+cards.find(m=>m[1]==='wood')[2],1000);
  assert.equal(+cards.find(m=>m[1]==='metal')[2],3000);
- assert.match(script,/\['mine','Мина',1,300,/);
+ assert.match(script,/\['mine','Мина',1,600,/);
+});
+test('Fenix guests on LAN and Radmin get their own temporary catalogue binding',()=>{
+ const {setupVisit}=require('../guest-catalog.cjs'),{visit}=require('../siege-server.cjs'),keys=require('../siege-keys.cjs');
+ const pw='f'.repeat(32);
+ for(const addr of ['26.44.5.6:27016','192.168.10.2:27016','10.5.2.3:27016','172.31.0.4:27016']){
+  const cfg=visit(addr,pw,keys.defaults),a=setupVisit(addr,pw,'C',cfg),b=setupVisit(addr,pw,'C',cfg);
+  assert.notEqual(a.secret,b.secret);assert.equal(a.host,addr.split(':')[0]);
+  assert.match(a.cfg,/alias kokk_visit_build "css_kokk_construct [0-9a-f]{32}"\r\nbind c kokk_visit_build/);
+  assert.ok(a.cfg.includes('bind j css_kokk_ghost')&&a.cfg.endsWith('connect '+addr+'\r\n'));
+  assert.ok(!a.cfg.split('password')[0].includes(pw));
+ }
+ for(const addr of ['26.0.0.2:27015','203.0.113.1:27016','172.32.0.4:27016','127.0.0.1:27016']){
+  const cfg=visit(addr,pw,keys.defaults);assert.deepEqual(setupVisit(addr,pw,'C',cfg),{cfg});
+ }
+});
+test('all blueprints use doubled training prices',async()=>{
+ const src=await fs.readFile(path.join(__dirname,'..','catalog.cjs'),'utf8');
+ const costs=Object.fromEntries([...src.matchAll(/^ \['([a-z]+)','[^']+',\d+,(\d+),/gm)].map(m=>[m[1],+m[2]]));
+ assert.deepEqual(costs,{wood:500,metal:1200,narrow:280,low:280,embrasure:900,door:400,closed:650,deck:400,stairs:600,ladder:200,stakes:400,sandbags:300,ammo:800,light:300,mine:600,dismantle:0});
 });

@@ -306,21 +306,33 @@ async function steamLaunch(args){
  await new Promise((ok,fail)=>{child.once('spawn',ok);child.once('error',fail)});child.unref();
 }
 const visits=new Set();
+let guestCatalog;
+async function stopGuest(){const old=guestCatalog;guestCatalog=null;await old?.stop()}
+async function visitingCS2(){
+ const r=await exec('tasklist.exe',['/FI','IMAGENAME eq cs2.exe','/FO','CSV','/NH'],{windowsHide:true,timeout:4000});
+ return /"cs2\.exe"/i.test(r.stdout);
+}
 async function joinServer(address,password){
- const cfg=siegeServer.visit(address,password,keys.read(store.siegeKeys));
+ const layout=keys.read(store.siegeKeys);
+ const guest=require('./guest-catalog.cjs');
+ const settings=guest.setupVisit(address,password,layout.build,siegeServer.visit(address,password,layout));
+ const {cfg}=settings;
  if(!game||!steam)throw Error('Проверь Steam и путь к CS2.');
- await assertClosed();await startSteam();await assertClosed();
+ await assertClosed();await startSteam();await assertClosed();await stopGuest();
  if(current())await pack.setMetaMod(game,false);
  if(await pack.metamodStatus(game)!=='inactive')throw Error('Сначала отключи MetaMod в обычной CS2.');
  const dir=path.join(game,'cfg');
+ await fs.mkdir(dir,{recursive:true});
  if(!(await fs.lstat(dir)).isDirectory())throw Error('Проверь папку cfg');
  const name='kokk_visit_'+crypto.randomBytes(16).toString('hex')+'.cfg',file=path.join(dir,name);
  const remove=async()=>{await fs.rm(file,{force:true});visits.delete(file)};
  await fs.writeFile(file,cfg,{flag:'wx',mode:0o600});visits.add(file);
  try{await steamLaunch(['-applaunch','730','-insecure','+exec',name])}
  catch(e){await remove();throw e}
+ if(settings.host)try{guestCatalog=guest.startGuestCatalog(settings,require('electron'),progress,visitingCS2)}
+ catch{progress('Для стройки доступна команда !buildtext.')}
  setTimeout(()=>remove().catch(()=>progress('Не удалось удалить временный файл '+name)),120000).unref();
- return {message:'Запрос передан Steam. Дождись загрузки CS2.'};
+ return {message:guestCatalog?'Вход в игру. Оставь лаунчер открытым для каталога построек.':'Запрос передан Steam. Дождись загрузки CS2.'};
 }
 async function freePort(network){
  const socket=require('node:dgram').createSocket('udp4');
@@ -369,6 +381,7 @@ async function quickSiege(role,network,options=null,adapter=null){
   const assertIdle=async()=>{if(await clientPresent(-1)!==false)throw Error('Закрой CS2 перед запуском.')};
   if(vpn&&!(await lanOptions()).vpn.includes(vpn))throw Error('Пропало подключение к Radmin VPN.');
   setup=await siegeServer.prepare(game,resources,network,pass,layout,progress,assertIdle,selection,vpn);
+  await stopGuest();
   const catalog=require('./siege-catalog.cjs').startCatalog(setup,require('electron'),siegeNotice);
   const unmount=setup.clean;
   setup.clean=async()=>{try{await catalog.stop()}finally{await unmount()}};
@@ -478,6 +491,6 @@ else app.whenReady().then(async()=>{
  packPoll=setInterval(()=>pollPack(),5*60*1000);
  if(app.isPackaged)autoUpdater.checkForUpdates().catch(e=>progress('Обновление лаунчера: '+e.message));
 }).catch(e=>{dialog.showErrorBox('KokkLauncher',e.message);app.quit()});
-app.on('will-quit',()=>{for(const file of visits)try{require('node:fs').rmSync(file,{force:true})}catch{}});
+app.on('will-quit',()=>{void stopGuest();for(const file of visits)try{require('node:fs').rmSync(file,{force:true})}catch{}});
 app.on('before-quit',e=>{if(guarded){e.preventDefault();return;}practiceWatch?.abort();if(packPoll)clearInterval(packPoll);});
 app.on('window-all-closed',()=>app.quit());
