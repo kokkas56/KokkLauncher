@@ -12,7 +12,7 @@ const plugin='addons/counterstrikesharp/plugins/KokkBridge';
 const port=27016;
 const roles=new Set(['build','defense','zombie']);
 function validate(role,network,bind){
- if(!roles.has(role)||!['solo','lan','internet'].includes(network))throw Error('Неизвестный режим Осады');
+ if(!roles.has(role)||!['solo','local','lan','internet'].includes(network))throw Error('Неизвестный режим Осады');
  keys.validate(bind);
 }
 async function verify(resources){
@@ -149,14 +149,14 @@ function visit(address,password,layout){
 }
 function parameters(network,pass,bind,host='kokk_host.cfg',join='kokk_join.cfg'){
  validate('build',network,bind);
- const solo=network==='solo';
+ const solo=network==='solo',local=network==='local';
  const connect=sessions.invite('127.0.0.1',pass,port);
- const config=['sv_password '+pass,'sv_lan '+(network==='internet'?0:1),'hostname "Kokk Siege | Private"','sv_hibernate_when_empty 0','sv_cheats 1','mp_bot_ai_bt ""','mp_autoteambalance 0','mp_limitteams 0','bot_quota 0','mp_warmuptime 3600'].join('\r\n')+'\r\n';
+ const config=solo?'echo KOKK_SOLO_CFG_044\r\nsv_lan 1\r\nsv_cheats 1\r\nmp_bot_ai_bt ""\r\n':['sv_password '+pass,'sv_lan '+(network==='internet'?0:1),'hostname "Kokk Siege | Private"','sv_hibernate_when_empty 0','sv_cheats 1','mp_bot_ai_bt ""','mp_autoteambalance 0','mp_limitteams 0','bot_quota 0','mp_warmuptime 3600'].join('\r\n')+'\r\n';
  const mode=['-insecure','-maxplayers_override','32','+game_type','0','+game_mode','1'];
- const args=solo?[]:['-dedicated','-console','-port',String(port),...mode,'+servercfgfile',host,'+exec',host,'+map','de_dust2'];
- const clientArgs=solo?['-applaunch','730',...mode,'-ip','127.0.0.1','+sv_lan','1','+sv_cheats','1','+exec',host,'+map','de_dust2']:
+ const args=solo?[]:['-dedicated','-console',...(local?['-ip','127.0.0.1','+ip','127.0.0.1','+sv_lan','1']:[]),'-port',String(port),...mode,'+servercfgfile',host,'+exec',host,'+map','de_dust2'];
+ const clientArgs=solo?['-applaunch','730','-condebug','-ip','127.0.0.1',...mode,'+sv_lan','1','+sv_cheats','1','+map','de_dust2','+exec_async',host]:
   ['-applaunch','730','-insecure','+exec',join];
- return {solo,args,clientArgs,connect:solo?'':connect,config:config+(solo?keys.cfg(bind):''),join:solo?'':keys.cfg(bind)+connect.replace('; ','\r\n')+'\r\n'};
+ return {solo,args,clientArgs,retry:solo?'map de_dust2; exec_async '+host:'',connect:solo?'':connect,config:config+(solo?keys.cfg(bind):''),join:solo?'':keys.cfg(bind)+connect.replace('; ','\r\n')+'\r\n'};
 }
 async function prepare(game,resources,network,pass,bind,progress,assertIdle){
  validate('build',network,bind);
@@ -177,9 +177,9 @@ async function prepare(game,resources,network,pass,bind,progress,assertIdle){
   await pack.atomicWrite(marker,params.solo?'launcher-solo-043':'launcher-host-043');
   await pack.atomicWrite(keyFile,bind.build);
   if(network==='internet')await pack.atomicWrite(net,sessions.internetMarker(pass));
-  if(network==='lan')await pack.atomicWrite(lan,'private-lan-v1');
+  if(network==='lan'||network==='local')await pack.atomicWrite(lan,'private-lan-v1');
   return {...params,dir,log,base:p.work,exe:p.exe,joinFile,logs:p.logs,clean,
-   ready:async()=>{await p.restore();if(params.solo)await fs.rm(cfg,{force:true})},
+   ready:p.restore,
    command:async role=>{
     if(!roles.has(role)&&role!=='exit')throw Error('Недопустимая команда');
     if(role!=='exit'&&await stat(request))throw Error('Подожди ответа сервера');

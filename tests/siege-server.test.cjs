@@ -12,15 +12,15 @@ test('only signed-in private Dust II heartbeat can trigger connection',()=>{
  assert.equal(heartbeat('chat: '+ping(1)),null);assert.equal(heartbeat(ping(1,' extra')),null);
 });
 test('dedicated server keeps credentials out of launch args',()=>{
- for(const mode of ['lan','internet']){
+ for(const mode of ['local','lan','internet']){
   const p=parameters(mode,pass,keys.defaults);
   assert.ok(p.args.includes('-dedicated')&&p.args.includes('27016')&&!p.args.join(' ').includes(pass));
-  assert.equal(p.args.includes('127.0.0.1'),mode==='solo');
+  assert.equal(p.args.includes('127.0.0.1'),mode==='local');
   assert.ok(p.config.includes('sv_lan '+(mode==='internet'?0:1)));
   assert.equal(p.join,'bind b buymenu\r\nbind c css_kokk_construct\r\nbind v css_kokk_rolewheel\r\nbind n css_kokk_shop\r\nbind u css_kokk_revive\r\npassword '+pass+'\r\nconnect 127.0.0.1:27016\r\n');
   assert.ok(!parameters(mode,pass,Object.fromEntries(Object.keys(keys.defaults).map(k=>[k,'']))).join.includes('bind'));
  }
- assert.throws(()=>validate('quit','solo',keys.defaults));assert.throws(()=>parameters('local',pass,keys.defaults));
+ assert.throws(()=>validate('quit','solo',keys.defaults));assert.throws(()=>parameters('unknown',pass,keys.defaults));
  assert.throws(()=>parameters('solo',pass+';quit',keys.defaults));
 });
 test('solo opens the map directly via Steam, credentials stay off the command line',()=>{
@@ -29,6 +29,11 @@ test('solo opens the map directly via Steam, credentials stay off the command li
  assert.ok(p.clientArgs.includes('de_dust2')&&p.clientArgs.includes('127.0.0.1'));
  assert.ok(!p.clientArgs.includes('-dedicated')&&!p.clientArgs.join(' ').includes(pass));
  assert.ok(p.config.includes('bind c css_kokk_construct'));
+ assert.equal(p.clientArgs.includes('+exec'),false);
+ assert.ok(p.clientArgs.includes('-condebug'));
+ assert.ok(p.clientArgs.indexOf('+map')<p.clientArgs.indexOf('+exec_async'));
+ assert.ok(!p.config.includes('sv_password')&&!p.config.includes(pass));
+ assert.equal(p.retry,'map de_dust2; exec_async kokk_host.cfg');
 });
 test('join supports private IPv4 servers and rejects injected console commands',()=>{
  assert.ok(visit('192.168.10.1:27016','abc!5',keys.defaults).endsWith('password "abc!5"\r\nconnect 192.168.10.1:27016\r\n'));
@@ -112,4 +117,58 @@ test('Steam starting CS2 during extraction aborts before changing game files',as
  await assert.rejects(mount(game,null,null,install,async()=>{throw Error('CS2')}),/CS2/);
  assert.equal(await fs.readFile(info,'utf8'),original);
  assert.equal(await fs.readFile(backup,'utf8'),'keep');
+});
+const {diagnostic}=require('../siege-diagnostics.cjs');
+test('empty plugin folder after CS2 exits preserves an actionable report',async t=>{
+ const {game,install}=await fixture(t);
+ const launch=await mount(game,null,null,install);
+ const log=path.join(game,'no-runtime.log'),consoleFile=path.join(game,'console.log');
+ await fs.writeFile(consoleFile,'bad password\n');
+ const diag=await diagnostic({game,network:'solo',role:'build',version:'0.4.4',log});
+ let clock=0,outcome='',hint='',clean=false;
+ const setup={solo:true,log,diag,clean:async()=>{await launch.unmount();clean=true}};
+ const session=await startSession({setup,role:'build',launchClient:async()=>fs.appendFile(consoleFile,'hello secret 192.168.3.7\nKOKK_SOLO_CFG_044\nDisconnect reason: de_dust2\n'),
+  hasClient:async()=>clock<50000,now:()=>clock,delay:async()=>{clock+=1000;if(clock>60000)throw Error('timeout')},
+  done:s=>{outcome=s},notify:s=>{hint=s}});
+ await session.finished;
+ assert.ok(clean);assert.match(hint,/Команда для консоли/);assert.match(outcome,/отключении/);
+ assert.match(diag.report(),/cfg map disconnect/);assert.doesNotMatch(diag.report(),/secret|192\.168|password_error|gameinfo_changed/);
+});
+test('new CSS log indicates a plugin load error even without runtime or console',async t=>{
+ const {game,install}=await fixture(t);await mount(game,null,null,install);
+ const dir=path.join(game,'addons/counterstrikesharp/logs');await fs.mkdir(dir,{recursive:true});
+ const file=path.join(dir,'log.log');await fs.writeFile(file,'old exception\n');
+ const diag=await diagnostic({game,network:'local',role:'build',version:'0.4.4',log:path.join(game,'absent')});
+ assert.doesNotMatch(await diag.collect(),/module_error/);
+ await fs.appendFile(file,'Failed to load KokkBridge: Exception private_name\n');
+ assert.match(await diag.collect(),/css module_error bridge_reference/);
+ assert.doesNotMatch(diag.report(),/private_name/);
+});
+test('tracks early Steam gameinfo replacement and distinguishes requested from active build',async t=>{
+ const {game,install,info,original}=await fixture(t);
+ await mount(game,null,null,install);
+ const d=await diagnostic({game,network:'solo',role:'build',version:'0.4.4',log:path.join(game,'absent')});
+ await fs.writeFile(info,original);assert.match(await d.collect(),/gameinfo_changed/);
+ d.line(ping(1));d.code('request');assert.equal(d.confirmed(),false);
+ d.line(ping(1).replace('phase=waiting','phase=build'));assert.ok(d.confirmed());
+ assert.match(d.message(),/подтверждён/);
+});
+test('local fallback requests loopback, LAN restriction, password and delayed client',()=>{
+ const p=parameters('local',pass,keys.defaults);
+ assert.equal(p.solo,false);
+ for(const key of ['-ip','+ip'])assert.equal(p.args[p.args.indexOf(key)+1],'127.0.0.1');
+ assert.ok(p.config.includes('sv_password '+pass)&&p.config.includes('sv_lan 1'));
+ assert.ok(!p.clientArgs.includes('+map')&&!p.clientArgs.join(' ').includes(pass));
+});
+test('isolated host exits before plugin, no client launch, retain process code',async t=>{
+ const {game,install}=await fixture(t);const launch=await mount(game,null,null,install);
+ const log=path.join(game,'absent');
+ const diag=await diagnostic({game,network:'local',role:'build',version:'0.4.4',log});
+ const child=new EventEmitter();let outcome='',client=false;
+ const s=await startSession({setup:{diag,log,clean:launch.unmount},role:'build',
+  launchServer(){queueMicrotask(()=>child.emit('spawn'));return child},
+  launchClient:async()=>{client=true},notify(){},done(m){outcome=m},
+  delay:async()=>child.emit('exit',11)});
+ await s.finished;
+ assert.equal(client,false);assert.match(outcome,/Скопировать отчёт/);assert.match(diag.report(),/server_exit_11/);
 });

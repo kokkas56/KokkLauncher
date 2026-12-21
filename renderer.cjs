@@ -188,7 +188,9 @@ function renderQuick(s){
  const q=s.siegeSession||{};
  for(const b of document.querySelectorAll('[data-role]'))b.disabled=busy||!s.game||(q.active&&!q.joined);
  $('quickMode').disabled=busy||q.active;editKeys(s);
- $('quickCopy').hidden=!q.ready||!!q.solo;
+ $('quickCopy').hidden=q.solo?!!q.joined:!q.ready;
+ $('quickCopy').textContent=q.solo?'Команда для консоли':'Копировать вход';
+ $('quickReport').hidden=!q.report;
  $('quickInvite').hidden=!q.active||!s.lanReady;
  $('quickLog').hidden=!q.log;
  $('quickStop').hidden=!q.active||!!q.solo;
@@ -216,6 +218,7 @@ $('joinSubmit').onclick=()=>run(async()=>{
 });
 $('quickStop').onclick=()=>run(async()=>{quickError='';$('quickStatus').textContent='Завершаю сервер…';return window.kokk.siegeStop()});
 $('quickLog').onclick=()=>run(()=>window.kokk.siegeLog());
+$('quickReport').onclick=()=>run(async()=>{const r=await window.kokk.siegeReport();quickError=r.message;return r});
 $('quickCopy').onclick=()=>run(async()=>{const r=await window.kokk.siegeConnect();quickError=r.message;return r});
 $('quickInvite').onclick=()=>{$('lanInvite').scrollIntoView({block:'center'});$(lastStatus.sessionMode==='internet'?'internetAddress':'lanAddress').focus()};
 async function run(fn){if(busy)return;busy=true;for(const b of document.querySelectorAll('button'))b.disabled=true;try{const result=await fn();if(result&&result.message)$('log').textContent=result.message;}catch(e){$('log').textContent=e.message;}finally{busy=false;for(const b of document.querySelectorAll('button'))b.disabled=false;try{render(await window.kokk.status());}catch(e){$('log').textContent=e.message;}}}
