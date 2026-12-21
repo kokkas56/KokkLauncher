@@ -343,6 +343,9 @@ async function quickSiege(role,network){
   if(await pack.metamodStatus(game)!=='inactive')throw Error('Проверь исходный gameinfo.gi. Для запуска нужна обычная CS2 с отключённым MetaMod.');
   const assertIdle=async()=>{if(await clientPresent(-1)!==false)throw Error('Закрой CS2 перед стартом «Осады».')};
   setup=await siegeServer.prepare(game,resources,network,pass,layout,progress,assertIdle);
+  const catalog=require('./siege-catalog.cjs').startCatalog(setup,require('electron'),siegeNotice);
+  const unmount=setup.clean;
+  setup.clean=async()=>{try{await catalog.stop()}finally{await unmount()}};
   lastSiegeLog=setup.dir;
   setup.diag=await require('./siege-diagnostics.cjs').diagnostic({game,network,role,version:app.getVersion(),log:setup.log});
   setup.diag.code('prepared');setup.diag.code('core_checked');

@@ -29,7 +29,7 @@ async function startSolo({setup,role,launchClient,hasClient,notify,done,delay,no
   let seen=false,misses=0,hinted=false,outcome='CS2 закрыта. Соло завершено.';
   for(;;){
    const running=await hasClient(-1).catch(()=>null);
-   if(running){seen=true;misses=0;diag?.code('cs2')}
+   if(running){if(!seen&&!session.joined)notify('Клиент CS2 запущен. Жду входа на Dust II…');seen=true;misses=0;diag?.code('cs2')}
    if(running===false){
     if(seen&&++misses>=3)break;
     if(!seen&&now()-since>120000){outcome='Steam не запустил CS2. Проверь вход и обновления игры.';break}
@@ -148,7 +148,7 @@ async function startSession({setup,role,launchServer,launchClient,hasClient,noti
     if(session.ready&&now()-lastCheck>=3000){
      lastCheck=now();
      const running=await hasClient(child.pid);
-     if(running===true){seen=true;missing=0}
+     if(running===true){if(!seen){setup.diag?.code('cs2');if(!session.joined)notify('Сервер готов. Клиент CS2 запущен. Жду входа на Dust II…')}seen=true;missing=0}
      if(seen&&running===false&&++missing>=2){outcome='CS2 закрыта. Сервер остановлен.';break}
      if(!connected&&now()-since>30000&&!session.hinted){
       session.hinted=true;notify('Если CS2 осталась в меню, нажми «Копировать вход» и вставь в консоль игры.');

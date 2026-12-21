@@ -5,8 +5,8 @@ const pack=require('./pack.cjs'),sessions=require('./private-session.cjs');
 const {toggleMetaMod}=require('./game-mode.cjs');
 const packHash='e1a8f1ce24e670031637e6fe5ac794e6d80806a05f9939c5eecbbcd1744dad13';
 const pluginHashes={
- 'KokkBridge.dll':'5ccbd4f86b00510b049441f73c3148dfdbee2c84b27e1865477197bac820243c',
- 'KokkBridge.deps.json':'38cfcb5ba378277c7fe7fa268f201e4fe2f6473095848d05d4f07263d5d4d56a'
+ 'KokkBridge.dll':'7197fda55ac54f68f559ed498eb364a49bf5793cbd3b76590257845a8b4c006f',
+ 'KokkBridge.deps.json':'d5dc536828cfcc3468bb89a379b271a3b2cf92078c6afe5c54da1b455095230f'
 };
 const plugin='addons/counterstrikesharp/plugins/KokkBridge';
 const port=27016;
@@ -202,7 +202,8 @@ async function prepare(game,resources,network,pass,bind,progress,assertIdle){
  const request=path.join(dir,'kokk_request.txt'),marker=path.join(dir,'kokk_launcher_session.txt');
  const lan=path.join(dir,'kokk_private_lan.txt'),net=path.join(dir,'kokk_private_internet.txt');
  const keyFile=path.join(dir,'kokk_build_key.txt');
- const clear=()=>Promise.all([request,marker,lan,net,keyFile].map(f=>fs.rm(f,{force:true})));
+ const catalog=['enabled','ui','choice','tmp'].map(k=>path.join(dir,'kokk_catalog_'+k+'.txt'));
+ const clear=()=>Promise.all([request,marker,lan,net,keyFile,...catalog].map(f=>fs.rm(f,{force:true})));
  const clean=async()=>{try{await clear()}finally{await p.unmount()}};
  try{
   await clear();
@@ -210,6 +211,7 @@ async function prepare(game,resources,network,pass,bind,progress,assertIdle){
   await fs.writeFile(cfg,params.config,{flag:'wx'});
   await pack.atomicWrite(marker,params.solo?'launcher-solo-043':'launcher-host-043');
   await pack.atomicWrite(keyFile,bind.build);
+  await pack.atomicWrite(catalog[0],'1');
   if(network==='internet')await pack.atomicWrite(net,sessions.internetMarker(pass));
   if(network==='lan'||network==='local')await pack.atomicWrite(lan,'private-lan-v1');
   return {...params,dir,log,base:p.work,exe:p.exe,joinFile,logs:p.logs,clean,
