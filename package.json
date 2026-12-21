@@ -1,6 +1,6 @@
 {
   "name": "kokklauncher",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "productName": "KokkLauncher",
   "description": "Kokk × FENIX private CS2 training launcher",
   "author": "Kokk",
@@ -53,7 +53,9 @@
       "siege-server.cjs",
       "siege-session.cjs",
       "server/KokkBridge.dll",
-      "server/KokkBridge.deps.json"
+      "server/KokkBridge.deps.json",
+      "siege-keys.cjs",
+      "steam-start.cjs"
     ],
     "win": {
       "target": [
@@ -85,7 +87,7 @@
       }
     ],
     "releaseInfo": {
-      "releaseNotes": "Осада 3.1 Preview на Dust II. Быстрый запуск стройки, защиты или орды с отдельным сервером. Закройте CS2 перед обновлением. Игровое тестирование продолжается."
+      "releaseNotes": "Осада · быстрый запуск Steam и резервное копирование VPK при недоступности ссылок. Переназначение пяти клавиш в разделе «Управление». B — оружие, C — стройка, V — команды, N — улучшения, U — реанимация."
     }
   }
 }

@@ -66,7 +66,7 @@ async function autoGame(){
  return '';
 }
 function current(){return store.games[game]||null}
-async function status(){const mapInventory=await mapCatalog.installedMaps(game,steam);const mapInfo=Object.fromEntries(await Promise.all([...new Set([...mapCatalog.catalog.keys(),...mapInventory.ids])].map(async id=>[id,{...mapCatalog.mapInfo(id),capacity:await mapCatalog.mapCapacity(game,id,mapInventory.workshop[id]||null)}])));return {siegeSession:{active:!!dedicated,joined:!!dedicated?.joined,ready:!!dedicated?.ready,message:siegeMessage,log:!!lastSiegeLog},mapInventory,mapInfo,game,installed:current()?.tag||'',latest:latest?.tag||'',notes:latest?.notes||'',packCheckError,lanAddresses:lanAddresses(),lanReady:Boolean(lanSession?.confirmed&&lanSession.game===game&&Date.now()<lanSession.expires),sessionMode:lanSession?.game===game?lanSession.mode:'solo',aiProfile:storedProfile(),profileEnabled:store.profileEnabled===true,trainingPresets:training.presets,trainingDefaults:training.defaults,appVersion:app.getVersion()}}
+async function status(){const mapInventory=await mapCatalog.installedMaps(game,steam);const mapInfo=Object.fromEntries(await Promise.all([...new Set([...mapCatalog.catalog.keys(),...mapInventory.ids])].map(async id=>[id,{...mapCatalog.mapInfo(id),capacity:await mapCatalog.mapCapacity(game,id,mapInventory.workshop[id]||null)}])));return {siegeKeys:keys.describe(store.siegeKeys),siegeSession:{active:!!dedicated,joined:!!dedicated?.joined,ready:!!dedicated?.ready,message:siegeMessage,log:!!lastSiegeLog},mapInventory,mapInfo,game,installed:current()?.tag||'',latest:latest?.tag||'',notes:latest?.notes||'',packCheckError,lanAddresses:lanAddresses(),lanReady:Boolean(lanSession?.confirmed&&lanSession.game===game&&Date.now()<lanSession.expires),sessionMode:lanSession?.game===game?lanSession.mode:'solo',aiProfile:storedProfile(),profileEnabled:store.profileEnabled===true,trainingPresets:training.presets,trainingDefaults:training.defaults,appVersion:app.getVersion()}}
 let guarded=false;
 async function ordinary(){
  if(!game||!steam)throw Error('Выбери папку CS2 и проверь Steam');
@@ -253,6 +253,7 @@ async function developerPublish(version,reviewed){
  return {message:'Релиз '+tag+' опубликован. Игроки получат его через проверку обновлений.'};
 }
 
+const keys=require('./siege-keys.cjs');
 const siegeServer=require('./siege-server.cjs');
 const {startSession}=require('./siege-session.cjs');
 let dedicated=null,siegeMessage='',lastSiegeLog='',lastSiegeCopy='';
@@ -266,14 +267,36 @@ async function clientPresent(pid){
   return [...r.stdout.matchAll(/"cs2\.exe","(\d+)"/ig)].some(m=>Number(m[1])!==pid);
  }catch{return null}
 }
-async function freePort(){
+async function startSteam(){
+ const running=async()=>{
+  const r=await exec('tasklist.exe',['/FI','IMAGENAME eq steam.exe','/FO','CSV','/NH'],{windowsHide:true,timeout:6000});
+  return /"steam\.exe"/i.test(r.stdout);
+ };
+ const active=async()=>{
+  try{
+   const r=await exec('reg.exe',['query','HKCU\\Software\\Valve\\Steam\\ActiveProcess','/v','ActiveUser'],{windowsHide:true,timeout:4000});
+   return Number(r.stdout.match(/ActiveUser\s+REG_DWORD\s+(0x[\da-f]+|\d+)/i)?.[1])>0;
+  }catch{return null}
+ };
+ const launch=async()=>{
+  const child=spawn(path.join(steam,'steam.exe'),[],{detached:true,stdio:'ignore'});
+  await new Promise((ok,fail)=>{child.once('spawn',ok);child.once('error',fail)});child.unref();
+ };
+ await require('./steam-start.cjs').ensureSteam({running,launch,active,progress});
+}
+async function approveCopy({size,free,count,detail}){
+ const result=await dialog.showMessageBox(win,{type:'question',message:'Скопировать '+size+' для сервера?',detail:'Для '+count+' файлов Windows не смогла создать ссылки. Скопирую их один раз. Свободно '+free+detail,buttons:['Скопировать','Отмена'],defaultId:1,cancelId:1});
+ return result.response===0;
+}
+async function freePort(network){
  const socket=require('node:dgram').createSocket('udp4');
- try{await new Promise((ok,fail)=>{socket.once('error',fail);socket.bind(siegeServer.port,'0.0.0.0',ok)})}
+ try{await new Promise((ok,fail)=>{socket.once('error',fail);socket.bind(siegeServer.port,network==='solo'?'127.0.0.1':'0.0.0.0',ok)})}
  catch{throw Error('Порт UDP 27016 занят. Закрой предыдущий сервер.')}
  finally{try{socket.close()}catch{}}
 }
-async function quickSiege(role,network,bindB){
- siegeServer.validate(role,network,bindB);
+async function quickSiege(role,network){
+ const layout=keys.read(store.siegeKeys);
+ siegeServer.validate(role,network,layout);
  if(dedicated){
   if(!dedicated.joined)throw Error('Дождись входа на карту');
   if((await dialog.showMessageBox(win,{message:'Перейти в другой режим? Текущие постройки будут сброшены.',buttons:['Перейти','Отмена'],cancelId:1})).response!==0)return;
@@ -286,7 +309,7 @@ async function quickSiege(role,network,bindB){
   const r=await dialog.showMessageBox(win,{type:'warning',message:'Открыть частную «Осаду» для друзей?',detail:'Только доверенные игроки. Пароль создаётся автоматически. Без VAC, sv_cheats 1. Для интернета потребуется доступный UDP 27016. Настройки сети не меняются.',buttons:['Запустить','Отмена'],defaultId:1,cancelId:1});
   if(r.response!==0)return;
  }
- await assertClosed();await freePort();
+ await startSteam();await assertClosed();await freePort(network);
  const pass=sessions.password();
  const resources=app.isPackaged?process.resourcesPath:path.join(__dirname,'generated');
  let setup;
@@ -294,7 +317,7 @@ async function quickSiege(role,network,bindB){
  try{
   if(current())await pack.setMetaMod(game,false);
   if(await pack.metamodStatus(game)!=='inactive')throw Error('Проверь исходный gameinfo.gi. Для отдельного сервера нужна обычная CS2.');
-  setup=await siegeServer.prepare(game,resources,network,pass,bindB,progress);
+  setup=await siegeServer.prepare(game,resources,network,pass,layout,progress,approveCopy);
   lastSiegeLog=setup.dir;
   if(await clientPresent(-1)!==false)throw Error('Закрой CS2 перед стартом «Осады».');
   if(network!=='solo')lanSession={confirmed:false,game,password:pass,mode:network,port:siegeServer.port,expires:Date.now()+12*3600*1000};
@@ -330,7 +353,14 @@ else app.whenReady().then(async()=>{
  win.on('close',e=>{if(guarded){e.preventDefault();win.minimize();progress('До выхода из CS2 лаунчер останется свёрнутым для восстановления Steam.')}});
  win.webContents.setWindowOpenHandler(()=>({action:'deny'}));win.webContents.on('will-navigate',e=>e.preventDefault());
  if(game&&current())try{await assertClosed();await pack.setMetaMod(game,false);await setSessionMarker(game,'solo',null)}catch(e){console.warn(e.message)}
- bind('quick-siege',(role,mode,bindB)=>exclusive(()=>quickSiege(role,mode,bindB)));
+ bind('save-siege-keys',layout=>exclusive(async()=>{
+  if(guarded)throw Error('Заверши текущую сессию перед изменением управления.');
+  const previous=store.siegeKeys;
+  store.siegeKeys=keys.validate(layout);
+  try{await save()}catch(error){store.siegeKeys=previous;throw error}
+  return store.siegeKeys;
+ }));
+ bind('quick-siege',(role,mode)=>exclusive(()=>quickSiege(role,mode)));
  bind('siege-stop',()=>exclusive(async()=>{if(dedicated){await dedicated.stop();await dedicated.finished;}}));
  bind('siege-log',async()=>{if(lastSiegeLog)await shell.openPath(lastSiegeLog)});
  bind('siege-connect',async()=>{

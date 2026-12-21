@@ -109,11 +109,84 @@ async function refreshStats(){
 }
 $('refreshStats').onclick=refreshStats;$('statsSession').onchange=()=>showSession();$('statsRound').onchange=showRound;
 for(const b of document.querySelectorAll('[data-tab]'))b.addEventListener('click',()=>{for(const [id,name] of Object.entries(tabs)){$(id).hidden=id!==b.dataset.tab;}for(const nav of document.querySelectorAll('[data-tab]'))nav.classList.toggle('active',nav===b);$('heading').textContent=tabs[b.dataset.tab];$('subtitle').hidden=b.dataset.tab!=='home';if(b.dataset.tab==='stats')refreshStats();});
+const keyNames={buy:'Закупка оружия',build:'Стройка',orders:'Команды',shop:'Улучшения',revive:'Реанимация'};
+let savedKeys=null,draftKeys=null,keyCapture='',keyInfo=null;
+function changedKeys(){return savedKeys&&Object.keys(keyNames).some(id=>draftKeys[id]!==savedKeys[id])}
+function drawKeys(){
+ if(!keyInfo)return;
+ const locked=busy||lastStatus.siegeSession?.active;
+ for(const [id,title] of Object.entries(keyNames)){
+  const button=$('key-'+id);
+  button.disabled=!!locked;
+  button.textContent=id===keyCapture?'…':draftKeys[id]||'—';
+  button.classList.toggle('listening',id===keyCapture);
+  button.setAttribute('aria-label',title+' · '+button.textContent);
+ }
+ $('keySummary').textContent=Object.entries(savedKeys).map(([id,k])=>k?k+' '+({buy:'оружие',build:'стройка',orders:'приказы',shop:'улучшения',revive:'реанимация'})[id]:'').filter(Boolean).join('   ·   ')||'Автоназначение выключено';
+ $('keySave').disabled=!!locked||!changedKeys()||!!keyCapture;
+ $('keyReset').disabled=$('keyLeave').disabled=!!locked;
+ $('keyCancel').disabled=!!locked||!changedKeys()&&!keyCapture;
+ for(const b of document.querySelectorAll('[data-role]'))b.disabled=busy||!lastStatus.game||!!(lastStatus.siegeSession?.active&&!lastStatus.siegeSession.joined)||!!keyCapture||!!changedKeys();
+}
+function editKeys(s){
+ if(!s.siegeKeys)return;
+ if(!keyInfo){
+  keyInfo=s.siegeKeys;savedKeys={...keyInfo.current};draftKeys={...savedKeys};
+ }
+ drawKeys();
+}
+function stopCapture(hint=''){
+ keyCapture='';
+ $('keysHint').textContent=hint||(changedKeys()?'Сохрани изменения перед запуском.':'Выбери действие и нажми клавишу. Esc отменяет выбор, Backspace снимает назначение.');
+ drawKeys();
+}
+function pickKey(key){
+ if(!keyInfo||!keyCapture)return;
+ if(key!==''&&!keyInfo.allowed.includes(key)){
+  $('keysHint').textContent='Клавиша недоступна. Оставь WASD, E, R и F6 для игры. Можно выбрать другую кнопку или Esc.';return;
+ }
+ const previous=draftKeys[keyCapture];
+ const other=key&&Object.keys(keyNames).find(id=>draftKeys[id]===key&&id!==keyCapture);
+ if(other)draftKeys[other]=previous;
+ draftKeys[keyCapture]=key;
+ stopCapture(other?'Клавиши двух действий поменялись местами. Нажми «Сохранить».':'');
+}
+for(const [id,name] of Object.entries(keyNames))$('key-'+id).onclick=()=>{
+ if(keyCapture===id)return stopCapture();
+ keyCapture=id;$('keysHint').textContent=name+' · нажми клавишу или боковую кнопку мыши. Esc отменяет выбор.';drawKeys();
+};
+window.addEventListener('keydown',e=>{
+ if(!keyCapture)return;
+ e.preventDefault();e.stopPropagation();
+ if(e.repeat)return;
+ if(e.code==='Escape')return stopCapture();
+ if(e.code==='Backspace')return pickKey('');
+ if(e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return pickKey(null);
+ const code=e.code.replace(/^(Key|Digit)/,'');
+ pickKey(({Insert:'INS',Delete:'DEL',PageUp:'PGUP',PageDown:'PGDN'})[code]||code.toUpperCase());
+},true);
+window.addEventListener('mousedown',e=>{
+ if(keyCapture&&[1,3,4].includes(e.button)){e.preventDefault();e.stopPropagation();pickKey(({1:'MOUSE3',3:'MOUSE4',4:'MOUSE5'})[e.button])}
+},true);
+window.addEventListener('blur',()=>{if(keyCapture)stopCapture()});
+$('keyPanel').ontoggle=()=>{
+ if(!$('keyPanel').open&&keyInfo){draftKeys={...savedKeys};stopCapture()}
+};
+$('keyCancel').onclick=()=>{draftKeys={...savedKeys};stopCapture()};
+$('keyReset').onclick=()=>{draftKeys={...keyInfo.defaults};stopCapture()};
+$('keyLeave').onclick=()=>{draftKeys=Object.fromEntries(Object.keys(keyNames).map(k=>[k,'']));stopCapture()};
+$('keySave').onclick=()=>run(async()=>{
+ try{
+  savedKeys=await window.kokk.saveSiegeKeys(draftKeys);
+  draftKeys={...savedKeys};stopCapture('Сохранено. Клавиши применятся при следующем запуске «Осады».');
+ }catch(e){stopCapture(e.message);throw e}
+});
+
 let quickBusy=false,quickError='';
 function renderQuick(s){
  const q=s.siegeSession||{};
  for(const b of document.querySelectorAll('[data-role]'))b.disabled=busy||!s.game||(q.active&&!q.joined);
- $('quickMode').disabled=$('buildKey').disabled=busy||q.active;
+ $('quickMode').disabled=busy||q.active;editKeys(s);
  $('quickCopy').hidden=!q.ready;
  $('quickInvite').hidden=!q.active||!s.lanReady;
  $('quickLog').hidden=!q.log;
@@ -125,8 +198,8 @@ function render(s){$('gameStatus').textContent=s.game?'Найдено ✓':'Не
 for(const button of document.querySelectorAll('[data-role]'))button.onclick=()=>run(async()=>{
  quickError='';quickBusy=true;
  $('quickStatus').textContent='Готовлю запуск…';
- try{return await window.kokk.quickSiege(button.dataset.role,$('quickMode').value,$('buildKey').checked)}
- catch(e){quickError=e.message;throw e}
+ try{return await window.kokk.quickSiege(button.dataset.role,$('quickMode').value)}
+ catch(e){quickError=e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/,'');throw e}
  finally{quickBusy=false}
 });
 $('quickStop').onclick=()=>run(async()=>{quickError='';$('quickStatus').textContent='Завершаю сервер…';return window.kokk.siegeStop()});

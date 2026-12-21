@@ -3,6 +3,7 @@ const fs=require('node:fs/promises'),os=require('node:os'),path=require('node:pa
 const {EventEmitter}=require('node:events');
 const {parameters,skip,validate,heartbeat,clone}=require('../siege-server.cjs');
 const {startSession}=require('../siege-session.cjs');
+const keys=require('../siege-keys.cjs');
 const pass='c'.repeat(32);
 const ping=(local,extra='')=>'2026-12-21T11:00:00+03:00 HOST40 phase=waiting map=de_dust2 private=1 players='+local+' local='+local+' nav=1 gate=1 director=0'+extra+'\r\n';
 test('only signed-in private Dust II heartbeat can trigger connection',()=>{
@@ -12,15 +13,15 @@ test('only signed-in private Dust II heartbeat can trigger connection',()=>{
 });
 test('dedicated server binds solo locally and keeps credentials out of launch args',()=>{
  for(const mode of ['solo','lan','internet']){
-  const p=parameters(mode,pass,true);
+  const p=parameters(mode,pass,keys.defaults);
   assert.ok(p.args.includes('-dedicated')&&p.args.includes('27016')&&!p.args.join(' ').includes(pass));
   assert.equal(p.args.includes('127.0.0.1'),mode==='solo');
   assert.ok(p.config.includes('sv_lan '+(mode==='internet'?0:1)));
-  assert.equal(p.join,'bind b css_kokk_construct\r\npassword '+pass+'\r\nconnect 127.0.0.1:27016\r\n');
-  assert.ok(!parameters(mode,pass,false).join.includes('bind'));
+  assert.equal(p.join,'bind b buymenu\r\nbind c css_kokk_construct\r\nbind v css_kokk_rolewheel\r\nbind n css_kokk_shop\r\nbind u css_kokk_revive\r\npassword '+pass+'\r\nconnect 127.0.0.1:27016\r\n');
+  assert.ok(!parameters(mode,pass,Object.fromEntries(Object.keys(keys.defaults).map(k=>[k,'']))).join.includes('bind'));
  }
- assert.throws(()=>validate('quit','solo',true));assert.throws(()=>parameters('local',pass,true));
- assert.throws(()=>parameters('solo',pass+';quit',false));
+ assert.throws(()=>validate('quit','solo',keys.defaults));assert.throws(()=>parameters('local',pass,keys.defaults));
+ assert.throws(()=>parameters('solo',pass+';quit',keys.defaults));
 });
 test('server copy skips mods, personal configs and symlinks',async t=>{
  const base=await fs.mkdtemp(path.join(os.tmpdir(),'kokk-copy-'));t.after(()=>fs.rm(base,{recursive:true,force:true}));
@@ -47,4 +48,60 @@ for(const role of ['build','defense','zombie'])test(role+' starts once after loc
  await s.finished;
  assert.deepEqual(events,['game',role,'exit','clean','done']);
  await assert.rejects(fs.access(setup.joinFile));
+});
+test('custom bindings round trip and reject duplicated, reserved or injected input',()=>{
+ const custom={buy:'MOUSE4',build:'H',orders:'F3',revive:'U',shop:''};
+ assert.deepEqual(keys.read(JSON.parse(JSON.stringify(custom))),custom);
+ assert.equal(keys.cfg(custom),'bind mouse4 buymenu\r\nbind h css_kokk_construct\r\nbind f3 css_kokk_rolewheel\r\nbind u css_kokk_revive\r\n');
+ for(const bad of ['F3',';quit','C\n','MOUSE1','R','W','F6',{},null])assert.throws(()=>keys.validate({...custom,build:bad}));
+ assert.throws(()=>keys.validate({...custom,exec:'quit'}));
+ assert.deepEqual(keys.read(undefined),keys.defaults);
+ assert.deepEqual(keys.read({build:'B'}),keys.defaults);
+});
+const denied=async()=>{throw Object.assign(Error('denied'),{code:'EPERM'})};
+const failLinks={link:denied,symlink:denied,copyFile:fs.copyFile,statfs:async()=>({bavail:4096,bsize:1048576})};
+async function tree(t){
+ const base=await fs.mkdtemp(path.join(os.tmpdir(),'kokk-retry-'));t.after(()=>fs.rm(base,{recursive:true,force:true}));
+ const root=path.join(base,'game'),dest=path.join(base,'server'),file='проверка.vpk';
+ await fs.mkdir(root);await fs.mkdir(dest);
+ await fs.writeFile(path.join(root,file),'payload');
+ return {root,dest,file};
+}
+test('denied links copy instead, second start reuses the previous file and refreshes changed VPK',async t=>{
+ const {root,dest,file}=await tree(t);
+ const run=()=>clone(root,dest,()=>{},{io:failLinks});
+ assert.deepEqual(await run(),{copied:7,fallback:1});
+ assert.equal(await fs.readFile(path.join(dest,file),'utf8'),'payload');
+ assert.deepEqual(await run(),{copied:0,fallback:0});
+ await fs.writeFile(path.join(root,file),'new version');
+ assert.equal((await run()).copied,11);
+ assert.equal(await fs.readFile(path.join(dest,file),'utf8'),'new version');
+});
+test('failed copy is retryable, partial files and source kept separate',async t=>{
+ const {root,dest,file}=await tree(t);
+ await assert.rejects(clone(root,dest,()=>{},{io:{...failLinks,copyFile:denied}}),/проверка.vpk.*EPERM/);
+ assert.deepEqual(await fs.readdir(dest),[]);
+ await clone(root,dest,()=>{},{io:failLinks});
+ assert.equal(await fs.readFile(path.join(root,file),'utf8'),'payload');
+});
+test('space check before fallback copy',async t=>{
+ const {root,dest}=await tree(t);
+ await assert.rejects(clone(root,dest,()=>{},{io:{...failLinks,statfs:async()=>({bavail:1,bsize:1})}}),/свободно/);
+ assert.deepEqual(await fs.readdir(dest),[]);
+});
+test('Steam starts only when closed and waits for login',async()=>{
+ const {ensureSteam}=require('../steam-start.cjs');
+ let open=false,tries=0,starts=0;
+ const opts={running:async()=>open,launch:async()=>{starts++;open=true},active:async()=>++tries>2,progress:()=>{},delay:async()=>{}};
+ await ensureSteam(opts);await ensureSteam(opts);
+ assert.equal(starts,1);assert.equal(tries,4);
+ await assert.rejects(ensureSteam({...opts,active:async()=>false}),/Steam/);
+});
+test('large fallback is confirmed before writing',async t=>{
+ const {root,dest,file}=await tree(t);
+ const f=await fs.open(path.join(root,file),'r+');
+ await f.truncate(1024**3);await f.close();
+ let confirmed=false;
+ await assert.rejects(clone(root,dest,()=>{},{io:failLinks,approveCopy:async detail=>{confirmed=detail.count===1;return false}}),/отменено/);
+ assert.equal(confirmed,true);assert.deepEqual(await fs.readdir(dest),[]);
 });

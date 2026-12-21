@@ -4,7 +4,7 @@
 <section id="home" class="tab">
 <article class="siege-quick">
  <div class="siege-top">
-  <div><small>DUST II &nbsp; / &nbsp; 3.1 PREVIEW</small><h3>Осада</h3></div>
+  <div><small>DUST II &nbsp; / &nbsp; 3.1.1 PREVIEW</small><h3>Осада</h3></div>
   <select id="quickMode" aria-label="Сеть Осады"><option value="solo">Соло</option><option value="lan">С друзьями · LAN</option><option value="internet">С друзьями · интернет</option></select>
  </div>
  <div class="siege-actions">
@@ -12,7 +12,19 @@
   <button data-role="defense" disabled>Защитники</button>
   <button data-role="zombie" disabled>Орда</button>
  </div>
- <label class="check"><input type="checkbox" id="buildKey" checked> Назначить B для стройки вместо закупки</label>
+ <details id="keyPanel">
+  <summary>Управление <span id="keySummary"></span></summary>
+  <div class="keyGrid">
+   <div>Оружие<button id="key-buy">B</button></div>
+   <div>Стройка<button id="key-build">C</button></div>
+   <div>Команды<button id="key-orders">V</button></div>
+   <div>Улучшения<button id="key-shop">N</button></div>
+   <div>Реанимация<button id="key-revive">U</button></div>
+  </div>
+  <p id="keysHint" role="status">Выбери действие и нажми клавишу. Esc отменяет выбор, Backspace снимает назначение.</p>
+  <div class="keyTools"><button id="keySave" disabled>Сохранить</button><button id="keyCancel" disabled>Отменить</button><button id="keyReset">По умолчанию</button><button id="keyLeave">Не назначать</button></div>
+  <p>При запуске «Осады» эти назначения заменят привязки CS2 и могут сохраниться после выхода. Прочерк оставляет клавишу без изменений.</p>
+ </details>
  <div id="quickStatus" role="status">Стройка без волн · мышь ↑↓ для выбора · ЛКМ поставить · ПКМ отменить</div>
  <div id="quickTools"><button id="quickInvite" hidden>Вход для друга</button><button id="quickCopy" hidden>Копировать вход</button><button id="quickLog" hidden>Журнал</button><button id="quickStop" hidden>Остановить сервер</button></div>
 </article>
