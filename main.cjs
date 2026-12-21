@@ -345,7 +345,7 @@ async function quickSiege(role,network){
   setup=await siegeServer.prepare(game,resources,network,pass,layout,progress,assertIdle);
   lastSiegeLog=setup.dir;
   setup.diag=await require('./siege-diagnostics.cjs').diagnostic({game,network,role,version:app.getVersion(),log:setup.log});
-  setup.diag.code('prepared');
+  setup.diag.code('prepared');setup.diag.code('core_checked');
   await recordLaunch(setup.diag);
   await assertIdle();
   if(shared)lanSession={confirmed:false,game,password:pass,mode:network,port:siegeServer.port,expires:Date.now()+12*3600*1000};

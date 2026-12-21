@@ -58,3 +58,42 @@ test('server without KokkBridge reports its last known stage, times out and clea
  assert.equal(clock,90000);assert.equal(starts,0);assert.equal(events.at(-1),'clean');
  assert.match(events[0],/MetaMod · 3 из 90/);assert.match(setup.diag.report(),/server_timeout/);assert.match(outcome,/Нет подтверждения CounterStrikeSharp/);
 });
+test('a clean Siege cache and a cache upgraded from 0.4.5 have both core files',async t=>{
+ const {ensureCore}=require('../siege-server.cjs');
+ const {game}=await fixture(t);
+ const dir=path.join(game,'addons/counterstrikesharp/configs');
+ const core=path.join(dir,'core.json'),example=path.join(dir,'core.example.json');
+ await ensureCore(game);
+ const settings=JSON.parse(await fs.readFile(core,'utf8'));
+ assert.equal(settings.PluginAutoLoadEnabled,true);
+ assert.equal(settings.FollowCS2ServerGuidelines,true);
+ assert.equal(settings.AutoUpdateEnabled,false);
+ assert.equal(await fs.readFile(core,'utf8'),await fs.readFile(example,'utf8'));
+ assert.ok((await fs.stat(path.join(dir,'plugins'))).isDirectory());
+ await fs.rm(dir,{recursive:true});
+ await ensureCore(game);assert.deepEqual(JSON.parse(await fs.readFile(core,'utf8')),settings);
+ await fs.writeFile(core,'{"ServerLanguage":"ru"}');await ensureCore(game);
+ assert.equal(await fs.readFile(core,'utf8'),'{"ServerLanguage":"ru"}');
+});
+test('invalid core or disabled autoload is reported before CS2 starts, without overwriting existing files',async t=>{
+ const {ensureCore}=require('../siege-server.cjs');
+ const {game}=await fixture(t);
+ await ensureCore(game);const file=path.join(game,'addons/counterstrikesharp/configs/core.json');
+ for(const bad of ['{','null','[]','{"PublicChatTrigger":false}','{"PluginAutoLoadEnabled":false}']){
+  await fs.writeFile(file,bad);
+  await assert.rejects(ensureCore(game),/core.json/);
+  assert.equal(await fs.readFile(file,'utf8'),bad);
+ }
+});
+test('native CSS config errors, template fallback and server plugin errors stay distinct from map failures',async t=>{
+ const {diag}=await fixture(t);
+ const read=diag.reader('output');
+ read('Failed to load server plugin CounterStrikeSharp\r\nCoreConfig file not ');
+ read('found.\r\n');
+ assert.match(diag.report(),/core_error/);assert.match(diag.message(),/core.json/);
+ assert.doesNotMatch(diag.report(),/map_error/);
+ const second=await fixture(t);const ok=second.diag.reader('output');
+ ok('CoreConfig file not found, creating one from example.\r\nCoreConfig loaded.\r\n.NET Runtime Initialised.\r\n');
+ assert.match(second.diag.report(),/core_loaded runtime_ok/);assert.doesNotMatch(second.diag.report(),/core_error/);
+ ok('Failed to load map de_dust2');assert.match(second.diag.report(),/map_error/);
+});

@@ -22,6 +22,7 @@ async function build(){
   if(await pack.fileHash(zip)!==require('../siege-server.cjs').packHash)throw Error('Siege archive mismatch');
   await fs.mkdir('generated',{recursive:true});
   await fs.copyFile(zip,'generated/siege.zip');
+  await require('./check-siege-runtime.cjs').checkRuntime(path.resolve('generated'));
   await fs.mkdir('maps',{recursive:true});
   const asar=await import('@electron/asar');
   for(const [id,sha,ext] of [...maps,...extraMaps,['de_dust2_night',null,'jpg']]){

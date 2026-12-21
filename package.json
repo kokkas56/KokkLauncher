@@ -1,6 +1,6 @@
 {
   "name": "kokklauncher",
-  "version": "0.4.5",
+  "version": "0.4.6",
   "productName": "KokkLauncher",
   "description": "Kokk × FENIX private CS2 training launcher",
   "author": "Kokk",
@@ -89,7 +89,7 @@
       }
     ],
     "releaseInfo": {
-      "releaseNotes": "Осада · запуск отдельного сервера из папки CS2, этапы загрузки и отчёт при остановке до входа на карту."
+      "releaseNotes": "Осада · восстановление обязательной конфигурации CounterStrikeSharp до запуска игры. Исправлен запуск из чистой папки и после обновления с 0.4.5."
     }
   }
 }

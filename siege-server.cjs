@@ -28,6 +28,38 @@ async function plain(dir,create=true){
 async function stat(name){
  try{return await fs.lstat(name)}catch(e){if(e.code!=='ENOENT')throw e;return null}
 }
+// The 0.4.0 bootstrap contains the native CSS 1.0.381 runtime but no configs.
+// CSS stops before starting .NET if both core files are absent. Install these
+// only into the isolated Siege cache, before swapping the player's addons.
+// Keep the packaged gamedata from the same verified release during launch.
+const coreDefaults={
+ PublicChatTrigger:['!'],SilentChatTrigger:['/'],FollowCS2ServerGuidelines:true,
+ PluginAutoLoadEnabled:true,PluginHotReloadEnabled:false,PluginResolveNugetPackages:false,
+ ServerLanguage:'en',AutoUpdateEnabled:false,MaximumFrameTasksExecutedPerTick:1024
+};
+async function ensureCore(base){
+ let dir=base;
+ for(const part of ['addons','counterstrikesharp','configs']){
+  dir=path.join(dir,part);await plain(dir);
+ }
+ await plain(path.join(dir,'plugins'));
+ const bytes=JSON.stringify(coreDefaults,null,2)+'\n';
+ for(const name of ['core.example.json','core.json']){
+  const file=path.join(dir,name),existing=await stat(file);
+  if(!existing)await pack.atomicWrite(file,bytes);
+  else if(!existing.isFile()||existing.size>256*1024)throw Error('Проверь файл '+name+' в KokkSiegeRuntime.');
+ }
+ const file=path.join(dir,'core.json');
+ let cfg;
+ try{cfg=JSON.parse((await fs.readFile(file,'utf8')).replace(/^\uFEFF/,''))}catch{throw Error('Ошибка чтения core.json в KokkSiegeRuntime. Файл сохранён без изменений.')}
+ if(!cfg||typeof cfg!=='object'||Array.isArray(cfg))throw Error('Проверь формат core.json в KokkSiegeRuntime.');
+ for(const [key,value] of Object.entries(coreDefaults)){
+  if(!Object.hasOwn(cfg,key))continue;
+  const valid=Array.isArray(value)?Array.isArray(cfg[key])&&cfg[key].every(x=>typeof x==='string'):typeof cfg[key]===typeof value;
+  if(!valid)throw Error('Проверь параметр '+key+' в KokkSiegeRuntime, core.json.');
+ }
+ if(cfg.PluginAutoLoadEnabled===false)throw Error('В KokkSiegeRuntime, core.json отключена автоматическая загрузка плагинов.');
+}
 async function deploy(csgo,resources,progress){
  await verify(resources);
  const temp=await fs.mkdtemp(path.join(csgo,'.stage-'));
@@ -50,6 +82,7 @@ async function deploy(csgo,resources,progress){
     rel===plugin+'/'+name&&Object.hasOwn(pluginHashes,name)?await fs.readFile(path.join(__dirname,'server',name)):await fs.readFile(path.join(temp,rel));
    await pack.atomicWrite(path.join(csgo,rel),content);
   }
+  await ensureCore(csgo);
   for(const [name,sha] of Object.entries(pluginHashes))
    if(await pack.fileHash(path.join(csgo,plugin,name))!==sha)throw Error('Ошибка установки '+name);
  }finally{await fs.rm(temp,{recursive:true,force:true})}
@@ -193,4 +226,4 @@ function heartbeat(line){
  if(!m)return null;
  return {phase:m[1],players:Number(m[2]),local:m[3]==='1',nav:m[4]==='1',director:m[5]==='1'};
 }
-module.exports={visit,packHash,port,parameters,validate,verify,mount,recover,prepare,heartbeat};
+module.exports={ensureCore,visit,packHash,port,parameters,validate,verify,mount,recover,prepare,heartbeat};

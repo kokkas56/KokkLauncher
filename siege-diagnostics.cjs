@@ -5,6 +5,11 @@ const pack=require('./pack.cjs');
 // Translate only known events. Do not copy console lines, account details or passwords.
 const checks=[
  ['cfg',/\bKOKK_(?:SOLO_CFG_044|HOST_CFG_045)\b/i],
+ ['core_error',/CoreConfig file not found\.|Failed to parse CoreConfig file|Could not read ['"][^\r\n]{0,380}[\\/]configs[\\/]core(?:\.json)?['"]/i],
+ ['core_loaded',/\bCoreConfig loaded\./i],
+ ['system_error',/Failed to initialize GameSystem|Failed to initialize CounterStrikeSharp hooks/i],
+ ['css_api_error',/Failed to load CSS API|Bootstrap::Run return failure|Get delegate failed/i],
+ ['runtime_ok',/\.NET Runtime Initiali[sz]ed\./i],
  ['steam_error',/failed to (?:init(?:ialize)?|load).{0,80}steam(?:works|api|client)|steamapi_init.{0,30}failed|unable to (?:find|load).{0,45}steamclient/i],
  ['bind_error',/could(?:n.t| not) bind|unable to bind|failed to bind|address already in use|couldn.t allocate any server ip port/i],
  ['gamedata_error',/(?:failed|unable|error).{0,100}gamedata|gamedata.{0,80}(?:failed|timed out|error)/i],
@@ -16,7 +21,7 @@ const checks=[
  ['bridge',/\[KOKK BRIDGE\]/i],
  ['module_error',/(?:error|failed|unable|exception|cannot).{0,180}(?:metamod|counterstrikesharp|kokkbridge|hostfxr|botnav|botcontroller|server\.dll)|(?:metamod|counterstrikesharp|kokkbridge|hostfxr|botnav|botcontroller|server\.dll).{0,180}(?:error|failed|exception|unable)/i],
  ['cfg_error',/(?:couldn.t|failed|unable|cannot|missing).{0,120}kokk_host_/i],
- ['map_error',/(?:failed to (?:start|load) (?:map|server)|map load failed|missing map|unable to load map|invalid map|map .{0,180}? not found)/i],
+ ['map_error',/(?:failed to (?:start|load) (?:map\b|server for map\b)|map load failed|missing map\b|unable to load map\b|invalid map\b|map ['\x22]?(?:maps[\\/])?de_dust2(?:\.vpk)?['\x22]? (?:was )?not found)/i],
  ['disconnect',/network_discon|disconnect(?:ed|ing) from server|disconnect reason|rejected by server/i],
  ['password_error',/bad password|invalid password|password incorrect|password refused/i],
  ['pure_error',/pure server|verify.*game files|game files.*modified|file does not match/i]
@@ -59,6 +64,9 @@ async function diagnostic({game,network,role,version,log}){
   const has=k=>flags.has(k);
   if(has('heartbeat'))return has('dust2')?'Проверяю условия «Осады»':'Жду Dust II';
   if(has('runtime')||has('bridge'))return 'KokkBridge запущен, жду сигнал карты';
+  if(has('core_error')&&!has('core_loaded'))return 'CounterStrikeSharp не прочитал core.json';
+  if(has('runtime_ok'))return '.NET запущен, жду KokkBridge';
+  if(has('core_loaded'))return 'Настройки CounterStrikeSharp загружены, жду KokkBridge';
   if(has('cfg'))return 'Конфиг выполнен, жду KokkBridge';
   if(has('dotnet_loaded'))return 'Загружен .NET, жду KokkBridge';
   if(has('css_loaded')||has('css'))return 'Запуск CounterStrikeSharp';
@@ -82,7 +90,7 @@ async function diagnostic({game,network,role,version,log}){
     const data=b.toString('utf8');
     if(/(?:fatal|exception|failed to load|\[erro?r?\])/i.test(data))code('module_error');
     if(/kokkbridge/i.test(data))code('bridge_reference');
-    for(const [key,re] of checks)if(key.endsWith('_error')&&re.test(data))code(key);
+    for(const [key,re] of checks)if((key.endsWith('_error')||key==='core_loaded'||key==='runtime_ok')&&re.test(data))code(key);
    }finally{await fh.close()}
   }
   if(network!=='solo'&&network!=='local')return;
@@ -116,6 +124,9 @@ async function diagnostic({game,network,role,version,log}){
   if(has('request'))return 'Игрок вошёл, подтверждения режима нет.';
   if(has('launch_error'))return 'Не удалось запустить процесс игры или сервера.';
   if(has('gameinfo_changed'))return 'Во время запуска изменилась запись MetaMod в gameinfo.gi.';
+  if(has('core_error')&&!has('core_loaded'))return 'CounterStrikeSharp не удалось прочитать configs/core.json.';
+  if(has('system_error'))return 'Ошибка запуска игрового модуля CounterStrikeSharp.';
+  if(has('css_api_error'))return 'Ошибка загрузки API CounterStrikeSharp.';
   if(has('bind_error'))return 'Сервер сообщил об ошибке привязки порта.';
   if(has('steam_error'))return 'Сервер сообщил об ошибке запуска Steam API.';
   if(has('gamedata_error'))return 'Ошибка загрузки данных модулей CS2.';
