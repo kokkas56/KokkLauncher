@@ -379,12 +379,12 @@ test('dedicated Fenix accepts only confirmed server rules after local join and c
  delay:async()=>{
   if(++tick===1){assert.deepEqual(events,[]);await fs.appendFile(log,here.replace('players=1 local=1','players=0 local=0'))}
   if(tick===2){assert.deepEqual(events,['ready','client']);await fs.appendFile(log,here)}
-  if(tick===3){assert.equal(s.joined,false);await fs.appendFile(log,'time FENIX420 applied menu=1 ignored=0\n'+here.replace('phase=waiting','phase=fenix'))}
+  if(tick===3){assert.equal(s.joined,false);await fs.appendFile(log,'time FENIX420 applied menu=1 ignored=0\ntime TACTICS424 active\ntime TACTICS424 retake\ntime TACTICS424 turret\n'+here.replace('phase=waiting','phase=fenix'))}
   if(tick===4){assert.ok(s.joined);await s.stop()}
   if(tick>4)throw Error('timeout');
  }});
  await s.finished;assert.deepEqual(events,['ready','client','fenix','exit','clean']);assert.equal(tick,4);
- assert.match(diag.report(),/server_rules server_menu/);assert.match(diag.report(),/подтверждена/);
+ assert.match(diag.report(),/server_rules server_menu/);assert.match(diag.report(),/ai_active ai_retake ai_turret/);assert.match(diag.report(),/подтверждена/);
 });
 test('FENIX launcher applies selected template to the correct process in every mode',async t=>{
  const {game}=await fixture(t),svc=require('../siege-server.cjs'),training=require('../training-presets.cjs');

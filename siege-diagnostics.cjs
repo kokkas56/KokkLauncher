@@ -138,6 +138,8 @@ async function diagnostic({game,network,role,version,log,map="de_dust2"}){
    code(mode[1]==='True'?'sv_lan_1':'sv_lan_0');
   }
   if(role==='fenix'){
+   const ai=/^\S+ TACTICS424 (active|retake|scan|hop|throw|turret)$/.exec(s);
+   if(ai)code('ai_'+ai[1]);
    const applied=/^\S+ FENIX420 applied menu=([01]) ignored=(\d+)$/.exec(s);
    if(applied){code('server_rules');code(applied[1]==='1'?'server_menu':'no_menu');if(+applied[2])code('rules_skipped')}
    if(/^\S+ FENIX420 failed /.test(s))code('rules_failed');
