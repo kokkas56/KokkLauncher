@@ -1,6 +1,6 @@
 {
   "name": "kokklauncher",
-  "version": "0.4.7",
+  "version": "0.4.8",
   "productName": "KokkLauncher",
   "description": "Kokk × FENIX private CS2 training launcher",
   "author": "Kokk",
@@ -94,7 +94,7 @@
       }
     ],
     "releaseInfo": {
-      "releaseNotes": "Осада · восстановление обязательной конфигурации CounterStrikeSharp до запуска игры. Исправлен запуск из чистой папки и после обновления с 0.4.5."
+      "releaseNotes": "Осада · вертикальные панели стен и бойницы, деревянные укосины, облегчённое разрушение. В режиме установки колесо поворачивает постройку на 5°, R на 90°. Добавлена опора на неровном полу."
     }
   }
 }

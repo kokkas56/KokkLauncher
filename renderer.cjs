@@ -195,7 +195,7 @@ function renderQuick(s){
  $('quickLog').hidden=!q.log;
  $('quickStop').hidden=!q.active||!!q.solo;
  $('joinSubmit').disabled=busy||!s.game||!!q.active||!!changedKeys()||!!keyCapture;
- $('quickStatus').textContent=quickError||q.message||(!s.game?'Выбери папку CS2 в настройках.':'Стройка без волн · выбор мышью · ЛКМ поставить · R повернуть · ПКМ отменить');
+ $('quickStatus').textContent=quickError||q.message||(!s.game?'Выбери папку CS2 в настройках.':'Стройка без волн · выбор мышью · колесо ±5° · R 90° · ЛКМ поставить · ПКМ отменить');
  if(q.active)for(const id of ['play','choose','install','supply','ordinary','importPack','repair','rollback','appUpdate'])$(id).disabled=true;
 }
 function render(s){$('gameStatus').textContent=s.game?'Найдено ✓':'Не найдено';$('folder').textContent=s.game||'CS2 не найдена';$('version').textContent=s.installed||'Не установлена';$('release').textContent=(s.packCheckError?'Ошибка проверки: '+s.packCheckError+'\n':'')+(s.latest?(s.latest===s.installed?'Актуальная версия: ':'Доступно: ')+s.latest+'\n'+(s.notes||''):s.packCheckError?'Статус релиза неизвестен':'Нет опубликованной стабильной сборки');$('appVersion').textContent='Лаунчер '+(s.appVersion||'');$('install').disabled=busy||!s.game||!s.latest;$('play').disabled=busy||!s.game||!s.installed;$('importPack').disabled=busy||!s.game;$('rollback').disabled=busy||!s.installed;$('audit').disabled=busy||!s.installed;$('repair').disabled=busy||!s.installed;$('diagnose').disabled=busy||!s.game;$('publish').disabled=busy||!$('reviewed').checked;initProfile(s);initTraining(s);renderMaps(s);renderLan(s);renderQuick(s);$('trainingDelete').disabled=busy||!$('trainingPreset').value.startsWith('custom:');}
