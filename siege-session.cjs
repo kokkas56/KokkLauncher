@@ -52,7 +52,7 @@ async function startSolo({setup,role,launchClient,hasClient,notify,done,delay,no
      if(!session.ready){await diag?.collect();await setup.ready();diag?.restored();session.ready=true}
      if(setup.fenix){
       if(status.local&&status.phase==='fenix'){
-       if(!session.joined){session.joined=true;notify('FENIX · '+setup.selection.map+' · F6 меню · !build стройка · если F6 не работает, скопируй перезапуск FENIX')}
+       if(!session.joined){session.joined=true;notify('FENIX · '+setup.selection.map+' · F6 меню · !build покупки · !ghost полёт · если F6 не работает, скопируй перезапуск FENIX')}
       }else if(status.local&&status.phase==='waiting'&&now()>=nextRequest){
        nextRequest=now()+6000;session.joined=false;
        await setup.command('fenix');diag?.code('request');

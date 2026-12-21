@@ -34,7 +34,7 @@ function fenixControls(){
  $('fenixReport').hidden=!q.report;
  $('fenixPreset').disabled=!!q.active||busy;
  $('sessionMode').disabled=!!q.fenix||busy;
- $('fenixHint').textContent=q.active&&q.fenix?(quickError||q.message):($('fenixPreset').checked?'Шаблон FENIX':'Твой fenix_kokk.cfg или встроенный FENIX')+' · F6 меню · '+(key?key+' / ':'')+'!build для стройки · постройки до конца раунда.'+($('sessionMode').value==='solo'?'':' Для друзей используются стандартные модели и порт 27016.');
+ $('fenixHint').textContent=q.active&&q.fenix?(quickError||q.message):($('fenixPreset').checked?'Шаблон FENIX':'Твой fenix_kokk.cfg или встроенный FENIX')+' · F6 меню · '+(key?key+' / ':'')+'!build покупки до конца раунда · '+(lastStatus.siegeKeys?.current?.ghost?lastStatus.siegeKeys.current.ghost+' / ':'')+'!ghost полёт на 10 с.'+($('sessionMode').value==='solo'?'':' Для друзей используются стандартные модели и порт 27016.');
 }
 function updateMap(){
  const siege=siegeSelected();
@@ -125,7 +125,7 @@ async function refreshStats(){
 }
 $('refreshStats').onclick=refreshStats;$('statsSession').onchange=()=>showSession();$('statsRound').onchange=showRound;
 for(const b of document.querySelectorAll('[data-tab]'))b.addEventListener('click',()=>{for(const [id,name] of Object.entries(tabs)){$(id).hidden=id!==b.dataset.tab;}for(const nav of document.querySelectorAll('[data-tab]'))nav.classList.toggle('active',nav===b);$('heading').textContent=tabs[b.dataset.tab];$('subtitle').hidden=b.dataset.tab!=='home';if(b.dataset.tab==='stats')refreshStats();});
-const keyNames={buy:'Закупка оружия',build:'Стройка',orders:'Команды',shop:'Улучшения',revive:'Реанимация'};
+const keyNames={buy:'Закупка оружия',build:'Стройка',orders:'Команды',shop:'Улучшения',revive:'Реанимация',ghost:'Призрак'};
 let savedKeys=null,draftKeys=null,keyCapture='',keyInfo=null;
 function changedKeys(){return savedKeys&&Object.keys(keyNames).some(id=>draftKeys[id]!==savedKeys[id])}
 function drawKeys(){
@@ -139,7 +139,7 @@ function drawKeys(){
   button.classList.toggle('listening',id===keyCapture);
   button.setAttribute('aria-label',title+' · '+button.textContent);
  }
- $('keySummary').textContent=Object.entries(savedKeys).map(([id,k])=>k?k+' '+({buy:'оружие',build:'стройка',orders:'приказы',shop:'улучшения',revive:'реанимация'})[id]:'').filter(Boolean).join('   ·   ')||'Автоназначение выключено';
+ $('keySummary').textContent=Object.entries(savedKeys).map(([id,k])=>k?k+' '+({buy:'оружие',build:'стройка',orders:'приказы',shop:'улучшения',revive:'реанимация',ghost:'призрак'})[id]:'').filter(Boolean).join('   ·   ')||'Автоназначение выключено';
  $('joinSubmit').disabled=!!locked||!lastStatus.game||!!keyCapture||!!changedKeys();
  $('keySave').disabled=!!locked||!changedKeys()||!!keyCapture;
  $('keyReset').disabled=$('keyLeave').disabled=!!locked;

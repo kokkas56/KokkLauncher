@@ -6,8 +6,8 @@ const pack=require('./pack.cjs'),sessions=require('./private-session.cjs');
 const {toggleMetaMod}=require('./game-mode.cjs');
 const packHash='e1a8f1ce24e670031637e6fe5ac794e6d80806a05f9939c5eecbbcd1744dad13';
 const pluginHashes={
- 'KokkBridge.dll':'fc31a38edfac9be4df3787623bd85861b6a7288aea5566e0e9f6df76937ae5cd',
- 'KokkBridge.deps.json':'4d3ff8056be91e2508d3048996614671b7d6244276d1ddffae44f19e502cf9a8'
+ 'KokkBridge.dll':'21409c7a905f932953e9481783c9b6b5c399f17409bf514d8cb7820eb5064fc1',
+ 'KokkBridge.deps.json':'75682a76353de0ae48125289356b7374fbfb981ae40c738ca37cdb8f497cacee'
 };
 const plugin='addons/counterstrikesharp/plugins/KokkBridge';
 const port=27016;
@@ -197,7 +197,7 @@ function parameters(network,pass,bind,host='kokk_host.cfg',join='kokk_join.cfg')
 // Start the training map in the player's CS2 process. No dedicated server or campaign bootstrap.
 async function fenixParameters(game,resources,network,pass,bind,host,guard,selection){
  const maps=require('./map-catalog.cjs'),training=require('./training-presets.cjs');
- sessions.mode(network);keys.validate(bind);sessions.invite('127.0.0.1',pass,port);
+ sessions.mode(network);bind=keys.validate(bind);sessions.invite('127.0.0.1',pass,port);
  const shared=network!=='solo',lan=network!=='internet';
  const {map,workshopId=null,internalName=null,settings=null}=selection;
  const [type,mode]=maps.modeFor(map);
@@ -220,7 +220,7 @@ async function fenixParameters(game,resources,network,pass,bind,host,guard,selec
  if(!/^[a-z0-9_]+$/i.test(stem))throw Error('Имя конфига FENIX');
  const menu=/^\s*alias\s+"?fenix_menu"?\s+/im.test(commands);
  const f6=menu?['bind F6 fenix_menu']:[''];
- const bindings=['buy','build'].filter(id=>bind[id]).map(id=>'bind '+bind[id].toLowerCase()+' '+(id==='buy'?'buymenu':'css_kokk_construct'));
+ const bindings=['buy','build','ghost'].filter(id=>bind[id]).map(id=>'bind '+bind[id].toLowerCase()+' '+(id==='buy'?'buymenu':id==='ghost'?'css_kokk_ghost':'css_kokk_construct'));
  // In a listen game both ends run in CS2. Arm the local client as well as the
  // server before +map, including when a previous server left a different password.
  const protect=(shared?'password "'+pass+'"\r\nsv_password "'+pass+'"\r\n':'')+'sv_lan '+Number(lan)+'\r\n';
@@ -257,7 +257,7 @@ async function prepare(game,resources,network,pass,bind,progress,assertIdle,sele
   await pack.atomicWrite(keyFile,bind.build);
   await pack.atomicWrite(catalog[0],'1');
   const modelMode=await kit.prepareModels(p,network,progress);
-  if(modelMode==='custom')await pack.atomicWrite(modelsFile,'fort0412');
+  if(modelMode==='custom')await pack.atomicWrite(modelsFile,'fort0413');
   progress(kit.status[modelMode]);
   if(network==='internet')await pack.atomicWrite(net,sessions.internetMarker(pass));
   if(network==='lan'||network==='local')await pack.atomicWrite(lan,'private-lan-v1');

@@ -42,11 +42,12 @@ test('every selectable blueprint has a thumbnail and an installable mesh',async(
  const root=path.join(__dirname,'..'),script=await fs.readFile(path.join(root,'catalog.cjs'),'utf8');
  const models=require('../fort-models.cjs').models;
  const cards=[...script.matchAll(/^ \['([a-z]+)','[^']+',(\d+),/gm)].filter(m=>+m[2]);
- assert.equal(cards.length,14);assert.equal(new Set(cards.map(m=>m[1])).size,14);
+ assert.equal(cards.length,15);assert.equal(new Set(cards.map(m=>m[1])).size,15);
  for(const [,kind] of cards){
   assert.ok(models.includes(kind==='closed'?'leaf':kind));
   assert.ok((await fs.stat(path.join(root,'fort-kit',kind+'.png'))).size>5000);
  }
  assert.equal(+cards.find(m=>m[1]==='wood')[2],1000);
  assert.equal(+cards.find(m=>m[1]==='metal')[2],3000);
+ assert.match(script,/\['mine','Мина',1,300,/);
 });

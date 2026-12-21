@@ -17,7 +17,7 @@ test('dedicated server keeps credentials out of launch args',()=>{
   assert.ok(p.args.includes('-dedicated')&&p.args.includes('27016')&&!p.args.join(' ').includes(pass));
   assert.equal(p.args.includes('127.0.0.1'),mode==='local');
   assert.ok(p.config.includes('sv_lan '+(mode==='internet'?0:1)));
-  assert.equal(p.join,'bind b buymenu\r\nbind c css_kokk_construct\r\nbind v css_kokk_rolewheel\r\nbind n css_kokk_shop\r\nbind u css_kokk_revive\r\npassword '+pass+'\r\nconnect 127.0.0.1:27016\r\n');
+  assert.equal(p.join,'bind b buymenu\r\nbind c css_kokk_construct\r\nbind v css_kokk_rolewheel\r\nbind n css_kokk_shop\r\nbind u css_kokk_revive\r\nbind j css_kokk_ghost\r\npassword '+pass+'\r\nconnect 127.0.0.1:27016\r\n');
   assert.ok(!parameters(mode,pass,Object.fromEntries(Object.keys(keys.defaults).map(k=>[k,'']))).join.includes('bind'));
  }
  assert.throws(()=>validate('quit','solo',keys.defaults));assert.throws(()=>parameters('unknown',pass,keys.defaults));
@@ -95,9 +95,9 @@ for(const role of ['build','defense','zombie'])test(role+' starts once after loc
  await assert.rejects(fs.access(setup.joinFile));
 });
 test('custom bindings round trip and reject duplicated, reserved or injected input',()=>{
- const custom={buy:'MOUSE4',build:'H',orders:'F3',revive:'U',shop:''};
+ const custom={buy:'MOUSE4',build:'H',orders:'F3',revive:'U',shop:'',ghost:'X'};
  assert.deepEqual(keys.read(JSON.parse(JSON.stringify(custom))),custom);
- assert.equal(keys.cfg(custom),'bind mouse4 buymenu\r\nbind h css_kokk_construct\r\nbind f3 css_kokk_rolewheel\r\nbind u css_kokk_revive\r\n');
+ assert.equal(keys.cfg(custom),'bind mouse4 buymenu\r\nbind h css_kokk_construct\r\nbind f3 css_kokk_rolewheel\r\nbind u css_kokk_revive\r\nbind x css_kokk_ghost\r\n');
  for(const bad of ['F3',';quit','C\n','MOUSE1','R','W','F6',{},null])assert.throws(()=>keys.validate({...custom,build:bad}));
  assert.throws(()=>keys.validate({...custom,exec:'quit'}));
  assert.deepEqual(keys.read(undefined),keys.defaults);
@@ -179,7 +179,7 @@ test('Fenix uses the host config in the game client and reserves F6 for its menu
  const params=(net,opt)=>require('../siege-server.cjs').fenixParameters(game,'',net,pass,keys.defaults,'host.cfg','guard.cfg',opt);
  for(const net of ['solo','lan','internet']){
   const p=await params(net,{map:'cs_office'});
-  assert.ok(p.solo&&p.fenix);assert.equal(p.args.length,0);
+  assert.match(p.config,/bind j css_kokk_ghost/);assert.ok(p.solo&&p.fenix);assert.equal(p.args.length,0);
   assert.ok(p.clientArgs.includes('cs_office')&&p.clientArgs.includes('-insecure'));
   assert.doesNotMatch(p.clientArgs.join(' '),/-dedicated|de_dust2|cccccccc/);
   assert.match(p.config,/sv_cheats 1[\s\S]*alias fenix_begin echo[\s\S]*bind F6 fenix_menu[\s\S]*bind c css_kokk_construct[\s\S]*KOKK_FENIX_END_412/);
@@ -295,4 +295,13 @@ test('module diagnostics accept the new pieces without copying raw asset message
  }
  d.line('time fort412 fallback door invalid model private');
  assert.doesNotMatch(d.report(),/private/);
+});
+
+test('ghost key respects migrated controls, empty bindings and conflicts',()=>{
+ const {ghost,...old}=keys.defaults;
+ assert.deepEqual(keys.read(old),keys.defaults);
+ assert.equal(keys.read({...old,build:'J'}).ghost,'');
+ assert.equal(keys.read(Object.fromEntries(Object.keys(old).map(id=>[id,'']))).ghost,'');
+ assert.throws(()=>keys.validate({...old,ghost:'C'}));
+ assert.doesNotMatch(keys.cfg({...old,ghost:''}),/ghost/);
 });

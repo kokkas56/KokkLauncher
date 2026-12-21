@@ -141,11 +141,11 @@ async function diagnostic({game,network,role,version,log,map="de_dust2"}){
     code(state[2]==='0'?'empty_map':'no_local_player');
    }
   }
-  const model=/^\S+ fort41[012] (fallback |stock )?(wood|metal|stakes|sandbags|embrasure|ammo|light|deck|stairs|ladder|door|low|narrow|closed|leaf)(?: custom| |$)/.exec(s);
+  const model=/^\S+ fort41[0123] (fallback |stock )?(wood|metal|stakes|sandbags|embrasure|ammo|light|deck|stairs|ladder|door|low|narrow|closed|leaf|mine)(?: custom| |$)/.exec(s);
   if(model)code(model[2]+'_'+(model[1]?.trim()||'custom'));
-  const dims=/^\S+ fort41[012] size (wood|metal|stakes|sandbags|embrasure|ammo|light|deck|stairs|ladder|door|low|narrow|closed|leaf) ([\d.x]{1,32}) x([\d.]{1,12})(?: axis=([xy]))?$/.exec(s);
+  const dims=/^\S+ fort41[0123] size (wood|metal|stakes|sandbags|embrasure|ammo|light|deck|stairs|ladder|door|low|narrow|closed|leaf|mine) ([\d.x]{1,32}) x([\d.]{1,12})(?: axis=([xy]))?$/.exec(s);
   if(dims)code(dims[1]+'='+dims[2]+'*'+dims[3]+(dims[4]?'_'+dims[4]:''));
-  const failure=/^\S+ fort41[012] fallback (wood|metal|stakes|sandbags|embrasure|ammo|light|deck|stairs|ladder|door|low|narrow|closed|leaf) (unexpected model|missing hull|invalid model|scale not applied|spawn bespoke)$/.exec(s);
+  const failure=/^\S+ fort41[0123] fallback (wood|metal|stakes|sandbags|embrasure|ammo|light|deck|stairs|ladder|door|low|narrow|closed|leaf|mine) (unexpected model|missing hull|invalid model|scale not applied|spawn bespoke)$/.exec(s);
   if(failure)code(failure[1]+'_'+failure[2].replaceAll(' ','_'));
   if(role==='fenix'&&/^\S+ HOST40 phase=fenix map=\S+ private=1 .*local=1 .*gate=1 /.test(s))code('accepted');
   if(/^\S+ fort49 \w+ custom/.test(s))code('model_spawned');

@@ -14,6 +14,7 @@ const cards=[
  ['sandbags','Мешки с песком',800,150,'Низкое укрытие'],
  ['ammo','Ящик патронов',350,400,'E · до 30 патронов за раз, всего 120'],
  ['light','Сигнальный маяк',250,150,'Направление света показано стрелкой'],
+ ['mine','Мина',1,300,'Взводится за 1,5 с · подрыв от врага рядом или выстрела'],
  ['dismantle','Разобрать',0,0,'Без опоры верхние секции обрушатся']
 ];
 const query=new URLSearchParams(location.search);
@@ -63,7 +64,7 @@ for(const [i,[kind,label,hp,price,help]] of cards.entries()){
  const b=document.createElement('button');b.className='card';b.disabled=!!hp&&(left<=0||!practice&&cash<price);
  b.title=help;b.onmouseenter=b.onfocus=()=>hint.textContent=help;
  b.onmouseleave=b.onblur=()=>hint.textContent=neutral;
- b.innerHTML=(i<10?'<span class="num">'+numKeys[i]+'</span>':'')+'<canvas aria-hidden="true"></canvas><div class="info">'+label+'<div class="meta">'+(hp?hp+' HP':'Свою постройку в прицеле')+'<em>'+(!practice&&hp?'$'+price:'')+'</em></div></div>';
+ b.innerHTML=(i<10?'<span class="num">'+numKeys[i]+'</span>':'')+'<canvas aria-hidden="true"></canvas><div class="info">'+label+'<div class="meta">'+(hp?kind==='mine'?'Реагирует на врага':hp+' HP':'Свою постройку в прицеле')+'<em>'+(!practice&&hp?'$'+price:'')+'</em></div></div>';
  draw(b.querySelector('canvas'),kind);b.onclick=()=>pick(kind);$('main').append(b);
 }
 $('#close').onclick=()=>pick('cancel');
