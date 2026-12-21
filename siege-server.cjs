@@ -196,6 +196,7 @@ function parameters(network,pass,bind,host='kokk_host.cfg',join='kokk_join.cfg')
  return {solo,args,clientArgs,retry:solo?'map de_dust2; exec_async '+host:'',connect:solo?'':connect,config:config+(solo?keys.cfg(bind):''),join:solo?'':keys.cfg(bind)+connect.replace('; ','\r\n')+'\r\n'};
 }
 async function readFenix(game,resources,settings){
+ const training=require('./training-presets.cjs');
  const source=path.join(game,'cfg','fenix_kokk.cfg'),info=await stat(source);
  if(info&&(!info.isFile()||info.size>2097152||!info.size))throw Error('Проверь fenix_kokk.cfg в папке cfg.');
  // One client-side async file. Nested exec_async can leave CS2 with just the
@@ -245,7 +246,7 @@ async function guestModels(game,progress){
 }
 // Start the training map in the player's CS2 process. No dedicated server or campaign bootstrap.
 async function fenixParameters(game,resources,network,pass,bind,host,guard,selection){
- const maps=require('./map-catalog.cjs'),training=require('./training-presets.cjs');
+ const maps=require('./map-catalog.cjs');
  sessions.mode(network);bind=keys.validate(bind);sessions.invite('127.0.0.1',pass,port);
  const shared=network!=='solo',lan=network!=='internet';
  const {map,workshopId=null,internalName=null,settings=null}=selection;

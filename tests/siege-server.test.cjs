@@ -386,3 +386,20 @@ test('dedicated Fenix accepts only confirmed server rules after local join and c
  await s.finished;assert.deepEqual(events,['ready','client','fenix','exit','clean']);assert.equal(tick,4);
  assert.match(diag.report(),/server_rules server_menu/);assert.match(diag.report(),/подтверждена/);
 });
+test('FENIX launcher applies selected template to the correct process in every mode',async t=>{
+ const {game}=await fixture(t),svc=require('../siege-server.cjs'),training=require('../training-presets.cjs');
+ const settings=training.presets.army.settings;
+ const aliases=[...new Set(training.commands(settings).filter(cmd=>cmd.startsWith('fenix_')))].map(a=>'alias '+a+' "echo run"');
+ const raw=[...aliases,'alias fenix_menu "echo menu"','showconsole','echo FENIX ONE TEAMS LOADED','','// Kokk integration - original FENIX definitions above.','fenix_begin','exec kokk_smart_bots',''].join('\n');
+ await fs.writeFile(path.join(game,'cfg','fenix_kokk.cfg'),raw);
+ for(const mode of ['solo','lan','internet','radmin']){
+  const dedicated=mode==='lan'||mode==='radmin';
+  const launch=dedicated?svc.dedicatedFenix:svc.fenixParameters;
+  const p=await launch(game,'',mode==='radmin'?'internet':mode,pass,keys.defaults,'h.cfg','j.cfg',{map:'de_dust2',settings},mode==='radmin'?'26.1.2.3':'');
+  const payload=dedicated?p.rules:p.config;
+  assert.equal((payload.match(/^fenix_add_ct$/gm)||[]).length,2);
+  assert.equal((payload.match(/^fenix_add_t$/gm)||[]).length,12);
+  assert.equal(p.args.includes('-dedicated'),dedicated);
+  if(dedicated)assert.doesNotMatch(p.join,/fenix_add_t/);
+ }
+});
