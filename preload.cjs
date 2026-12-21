@@ -1,5 +1,6 @@
 const {contextBridge, ipcRenderer}=require('electron');
 contextBridge.exposeInMainWorld('kokk',Object.freeze({
+ joinServer:(address,password)=>ipcRenderer.invoke('siege-join',address,password),
  quickSiege:(role,mode)=>ipcRenderer.invoke('quick-siege',role,mode),
  saveSiegeKeys:keys=>ipcRenderer.invoke('save-siege-keys',keys),
  siegeStop:()=>ipcRenderer.invoke('siege-stop'),

@@ -1,6 +1,6 @@
 {
   "name": "kokklauncher",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "productName": "KokkLauncher",
   "description": "Kokk × FENIX private CS2 training launcher",
   "author": "Kokk",
@@ -87,7 +87,7 @@
       }
     ],
     "releaseInfo": {
-      "releaseNotes": "Осада · быстрый запуск Steam и резервное копирование VPK при недоступности ссылок. Переназначение пяти клавиш в разделе «Управление». B — оружие, C — стройка, V — команды, N — улучшения, U — реанимация."
+      "releaseNotes": "Осада 3.1.2 · Соло на Dust II прямо в CS2. Игра с друзьями без копирования VPK. Вход по IPv4, порту и паролю сервера. C открывает стройку, B оставлена для закупки."
     }
   }
 }

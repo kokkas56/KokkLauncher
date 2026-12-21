@@ -16,7 +16,52 @@ async function readLog(file,cursor){
   return lines;
  }finally{await fh.close()}
 }
+async function startSolo({setup,role,launchClient,hasClient,notify,done,delay,now}){
+ const cursor={at:0,partial:''},since=now();
+ const session={setup,role,ready:false,joined:false};
+ session.switch=async next=>{
+  if(!session.joined)throw Error('Дождись входа на карту');
+  await setup.command(next);session.role=next;
+ };
+ await launchClient(setup.clientArgs);
+ async function monitor(){
+  let seen=false,misses=0,hinted=false,outcome='CS2 закрыта. Соло завершено.';
+  for(;;){
+   const running=await hasClient(-1).catch(()=>null);
+   if(running){seen=true;misses=0}
+   if(running===false){
+    if(seen&&++misses>=2)break;
+    if(!seen&&now()-since>120000){outcome='Steam не запустил CS2. Проверь вход и обновления игры.';break}
+   }
+   try{
+    for(const line of await readLog(setup.log,cursor)){
+     const status=heartbeat(line);
+     if(!status){
+      const report=line.match(/^\S+ HOST40 (?!phase=)(.+)/);
+      if(report)notify(report[1].slice(0,200));
+      continue;
+     }
+     seen=true;
+     if(!session.ready){await setup.ready();session.ready=true}
+     if(!session.joined&&status.local&&(session.role==='build'||status.nav)){
+      await setup.command(session.role);session.joined=true;
+      notify('Dust II загружена. Для завершения соло закрой CS2.');
+     }
+    }
+   }catch(e){if(!hinted){notify('Проверь журнал «Осады». '+e.message);hinted=true}}
+   if(!session.joined&&!hinted&&now()-since>75000){
+    hinted=true;notify('Жду входа на Dust II. Если игра предлагает выбрать сторону, выбери КТ. Если карта не открылась, проверь журнал.');
+   }
+   await delay(1100);
+  }
+  try{await setup.clean()}catch(e){outcome+=' Восстановление файлов при следующем запуске. '+e.message}
+  done(outcome);
+ }
+ session.finished=monitor();
+ return session;
+}
 async function startSession({setup,role,launchServer,launchClient,hasClient,notify,done,delay=sleep,now=Date.now}){
+ if(setup.solo)return startSolo({setup,role,launchClient,hasClient,notify,done,delay,now});
  const child=launchServer(setup);
  await new Promise((ok,fail)=>{child.once('spawn',ok);child.once('error',fail)});
  const cursor={at:0,partial:''};
@@ -49,6 +94,7 @@ async function startSession({setup,role,launchServer,launchClient,hasClient,noti
      lastPing=now();
      if(!session.ready){
       if(role!=='build'&&!status.nav){if(now()-since>90000)throw Error('BotNav не загружен. Проверь журнал сервера.');continue}
+      await setup.ready();
       session.ready=true;
       notify('Dust II готова. Запускаю CS2 через Steam…');
       await fs.writeFile(setup.joinFile,setup.join,{flag:'wx'});
@@ -86,7 +132,7 @@ async function startSession({setup,role,launchServer,launchClient,hasClient,noti
   finally{
    if(!stopped)await session.stop();
    await closed;
-   try{await setup.clean()}catch{outcome+=' Проверь очистку временного конфига.'}
+   try{await setup.clean()}catch(e){outcome+=' Восстановление файлов при следующем запуске. '+e.message}
    done(outcome);
   }
  }

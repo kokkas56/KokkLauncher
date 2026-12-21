@@ -133,3 +133,11 @@ article{background:linear-gradient(150deg,#34313aaf,#24242bd9);border-color:#fff
 #keyPanel p{color:#c6bbba;font-size:12px;line-height:1.5;margin:10px 0}
 #keyPanel #keysHint{color:#fee1be}
 #quickStatus{overflow-wrap:anywhere}
+
+#joinPanel{border-top:1px solid #ffffff21;margin-top:12px;padding-top:10px}
+#joinPanel summary{font-size:13px;font-weight:600;cursor:pointer;color:#ecd5cb}
+#joinPanel p{font-size:12px;line-height:1.45;margin:10px 0 0;color:#d4cbca}
+.visitFields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) auto;gap:10px;align-items:end;margin-top:12px}
+.visitFields label{display:grid;gap:5px;font-size:12px;color:#e3ddda;min-width:0}
+.visitFields input,.visitFields button{min-width:0;width:100%;height:38px;box-sizing:border-box}
+@media(max-width:850px){.visitFields{grid-template-columns:1fr 1fr}.visitFields button{grid-column:span 2}}

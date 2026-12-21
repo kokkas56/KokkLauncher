@@ -66,7 +66,7 @@ async function autoGame(){
  return '';
 }
 function current(){return store.games[game]||null}
-async function status(){const mapInventory=await mapCatalog.installedMaps(game,steam);const mapInfo=Object.fromEntries(await Promise.all([...new Set([...mapCatalog.catalog.keys(),...mapInventory.ids])].map(async id=>[id,{...mapCatalog.mapInfo(id),capacity:await mapCatalog.mapCapacity(game,id,mapInventory.workshop[id]||null)}])));return {siegeKeys:keys.describe(store.siegeKeys),siegeSession:{active:!!dedicated,joined:!!dedicated?.joined,ready:!!dedicated?.ready,message:siegeMessage,log:!!lastSiegeLog},mapInventory,mapInfo,game,installed:current()?.tag||'',latest:latest?.tag||'',notes:latest?.notes||'',packCheckError,lanAddresses:lanAddresses(),lanReady:Boolean(lanSession?.confirmed&&lanSession.game===game&&Date.now()<lanSession.expires),sessionMode:lanSession?.game===game?lanSession.mode:'solo',aiProfile:storedProfile(),profileEnabled:store.profileEnabled===true,trainingPresets:training.presets,trainingDefaults:training.defaults,appVersion:app.getVersion()}}
+async function status(){const mapInventory=await mapCatalog.installedMaps(game,steam);const mapInfo=Object.fromEntries(await Promise.all([...new Set([...mapCatalog.catalog.keys(),...mapInventory.ids])].map(async id=>[id,{...mapCatalog.mapInfo(id),capacity:await mapCatalog.mapCapacity(game,id,mapInventory.workshop[id]||null)}])));return {siegeKeys:keys.describe(store.siegeKeys),siegeSession:{solo:!!dedicated?.setup?.solo,active:!!dedicated,joined:!!dedicated?.joined,ready:!!dedicated?.ready,message:siegeMessage,log:!!lastSiegeLog},mapInventory,mapInfo,game,installed:current()?.tag||'',latest:latest?.tag||'',notes:latest?.notes||'',packCheckError,lanAddresses:lanAddresses(),lanReady:Boolean(lanSession?.confirmed&&lanSession.game===game&&Date.now()<lanSession.expires),sessionMode:lanSession?.game===game?lanSession.mode:'solo',aiProfile:storedProfile(),profileEnabled:store.profileEnabled===true,trainingPresets:training.presets,trainingDefaults:training.defaults,appVersion:app.getVersion()}}
 let guarded=false;
 async function ordinary(){
  if(!game||!steam)throw Error('Выбери папку CS2 и проверь Steam');
@@ -92,7 +92,7 @@ async function guardSession(root,running){
   finally{guarded=false;lanSession=null;practiceWatch?.abort()}
  }
 }
-async function assertClosed(){if(guarded)throw Error('Дождись завершения игровой сессии.');const r=await exec('tasklist.exe',['/FI','IMAGENAME eq cs2.exe','/FO','CSV','/NH'],{windowsHide:true});if(/"cs2\.exe"/i.test(r.stdout))throw Error('Закрой CS2 перед установкой или откатом.')}
+async function assertClosed(){if(guarded)throw Error('Дождись завершения игровой сессии.');const r=await exec('tasklist.exe',['/FI','IMAGENAME eq cs2.exe','/FO','CSV','/NH'],{windowsHide:true});if(/"cs2\.exe"/i.test(r.stdout))throw Error('Закрой CS2 перед установкой или откатом.');if(game)await siegeServer.recover(game)}
 async function exclusive(fn){if(busy)throw Error('Другая операция уже выполняется');busy=true;try{return await fn()}finally{busy=false}}
 function bind(channel,fn){ipcMain.handle(channel,(e,...args)=>{if(!win||e.sender!==win.webContents||e.senderFrame!==win.webContents.mainFrame)throw Error('Недопустимый источник');return fn(...args)})}
 async function check(){try{latest=await pack.latest();packCheckError='';return {message:latest?'Доступна версия '+latest.tag:'Нет опубликованного стабильного релиза сборки.'}}catch(e){packCheckError=String(e.message||e);throw e}}
@@ -284,9 +284,26 @@ async function startSteam(){
  };
  await require('./steam-start.cjs').ensureSteam({running,launch,active,progress});
 }
-async function approveCopy({size,free,count,detail}){
- const result=await dialog.showMessageBox(win,{type:'question',message:'Скопировать '+size+' для сервера?',detail:'Для '+count+' файлов Windows не смогла создать ссылки. Скопирую их один раз. Свободно '+free+detail,buttons:['Скопировать','Отмена'],defaultId:1,cancelId:1});
- return result.response===0;
+async function steamLaunch(args){
+ const child=spawn(path.join(steam,'steam.exe'),args,{detached:true,stdio:'ignore'});
+ await new Promise((ok,fail)=>{child.once('spawn',ok);child.once('error',fail)});child.unref();
+}
+const visits=new Set();
+async function joinServer(address,password){
+ const cfg=siegeServer.visit(address,password,keys.read(store.siegeKeys));
+ if(!game||!steam)throw Error('Проверь Steam и путь к CS2.');
+ await assertClosed();await startSteam();await assertClosed();
+ if(current())await pack.setMetaMod(game,false);
+ if(await pack.metamodStatus(game)!=='inactive')throw Error('Сначала отключи MetaMod в обычной CS2.');
+ const dir=path.join(game,'cfg');
+ if(!(await fs.lstat(dir)).isDirectory())throw Error('Проверь папку cfg');
+ const name='kokk_visit_'+crypto.randomBytes(16).toString('hex')+'.cfg',file=path.join(dir,name);
+ const remove=async()=>{await fs.rm(file,{force:true});visits.delete(file)};
+ await fs.writeFile(file,cfg,{flag:'wx',mode:0o600});visits.add(file);
+ try{await steamLaunch(['-applaunch','730','-insecure','+exec',name])}
+ catch(e){await remove();throw e}
+ setTimeout(()=>remove().catch(()=>progress('Не удалось удалить временный файл '+name)),120000).unref();
+ return {message:'Запрос передан Steam. Дождись загрузки CS2.'};
 }
 async function freePort(network){
  const socket=require('node:dgram').createSocket('udp4');
@@ -309,35 +326,34 @@ async function quickSiege(role,network){
   const r=await dialog.showMessageBox(win,{type:'warning',message:'Открыть частную «Осаду» для друзей?',detail:'Только доверенные игроки. Пароль создаётся автоматически. Без VAC, sv_cheats 1. Для интернета потребуется доступный UDP 27016. Настройки сети не меняются.',buttons:['Запустить','Отмена'],defaultId:1,cancelId:1});
   if(r.response!==0)return;
  }
- await startSteam();await assertClosed();await freePort(network);
+ await startSteam();await assertClosed();if(network!=='solo')await freePort(network);
  const pass=sessions.password();
  const resources=app.isPackaged?process.resourcesPath:path.join(__dirname,'generated');
  let setup;
  guarded=true;lanSession=null;practiceWatch?.abort();
  try{
   if(current())await pack.setMetaMod(game,false);
-  if(await pack.metamodStatus(game)!=='inactive')throw Error('Проверь исходный gameinfo.gi. Для отдельного сервера нужна обычная CS2.');
-  setup=await siegeServer.prepare(game,resources,network,pass,layout,progress,approveCopy);
+  if(await pack.metamodStatus(game)!=='inactive')throw Error('Проверь исходный gameinfo.gi. Для запуска нужна обычная CS2 с отключённым MetaMod.');
+  const assertIdle=async()=>{if(await clientPresent(-1)!==false)throw Error('Закрой CS2 перед стартом «Осады».')};
+  setup=await siegeServer.prepare(game,resources,network,pass,layout,progress,assertIdle);
   lastSiegeLog=setup.dir;
-  if(await clientPresent(-1)!==false)throw Error('Закрой CS2 перед стартом «Осады».');
+  await assertIdle();
   if(network!=='solo')lanSession={confirmed:false,game,password:pass,mode:network,port:siegeServer.port,expires:Date.now()+12*3600*1000};
   dedicated=await startSession({
    setup,role,hasClient:clientPresent,
    launchServer:s=>spawn(s.exe,s.args,{cwd:s.base,windowsHide:true,stdio:'ignore'}),
-   launchClient:async args=>{
-    const child=spawn(path.join(steam,'steam.exe'),args,{detached:true,stdio:'ignore'});
-    await new Promise((ok,fail)=>{child.once('spawn',ok);child.once('error',fail)});child.unref();
-   },
+   launchClient:steamLaunch,
    notify:message=>{
     if(lanSession)lanSession.confirmed=Boolean(dedicated?.joined);
     siegeNotice(message);
    },
    done:message=>{
+    lastSiegeLog=setup.logs;
     try{if(lastSiegeCopy&&clipboard.readText()===lastSiegeCopy)clipboard.clear();lastSiegeCopy=''}catch{}
     guarded=false;dedicated=null;lanSession=null;siegeNotice(message);
    }
   });
-  siegeNotice('Запускаю сервер Dust II…');
+  siegeNotice(setup.solo?'Открываю Dust II в CS2…':'Запускаю сервер Dust II…');
  }catch(e){
   await setup?.clean().catch(()=>{});
   guarded=false;dedicated=null;lanSession=null;siegeMessage=e.message;throw e;
@@ -352,7 +368,7 @@ else app.whenReady().then(async()=>{
  app.on('second-instance',()=>{win.restore();win.show();win.focus()});
  win.on('close',e=>{if(guarded){e.preventDefault();win.minimize();progress('До выхода из CS2 лаунчер останется свёрнутым для восстановления Steam.')}});
  win.webContents.setWindowOpenHandler(()=>({action:'deny'}));win.webContents.on('will-navigate',e=>e.preventDefault());
- if(game&&current())try{await assertClosed();await pack.setMetaMod(game,false);await setSessionMarker(game,'solo',null)}catch(e){console.warn(e.message)}
+ if(game)try{await assertClosed();if(current()){await pack.setMetaMod(game,false);await setSessionMarker(game,'solo',null)}}catch(e){console.warn(e.message)}
  bind('save-siege-keys',layout=>exclusive(async()=>{
   if(guarded)throw Error('Заверши текущую сессию перед изменением управления.');
   const previous=store.siegeKeys;
@@ -360,11 +376,12 @@ else app.whenReady().then(async()=>{
   try{await save()}catch(error){store.siegeKeys=previous;throw error}
   return store.siegeKeys;
  }));
+ bind('siege-join',(address,password)=>exclusive(()=>joinServer(address,password)));
  bind('quick-siege',(role,mode)=>exclusive(()=>quickSiege(role,mode)));
- bind('siege-stop',()=>exclusive(async()=>{if(dedicated){await dedicated.stop();await dedicated.finished;}}));
+ bind('siege-stop',()=>exclusive(async()=>{if(dedicated?.setup.solo)throw Error('Для завершения соло закрой CS2.');if(dedicated){await dedicated.stop();await dedicated.finished;}}));
  bind('siege-log',async()=>{if(lastSiegeLog)await shell.openPath(lastSiegeLog)});
  bind('siege-connect',async()=>{
-  if(!dedicated?.ready)throw Error('Сервер ещё загружается');
+  if(dedicated?.setup.solo||!dedicated?.ready)throw Error('Сервер ещё загружается');
   clipboard.writeText(dedicated.setup.connect);lastSiegeCopy=dedicated.setup.connect;
   return {message:'Вставь в консоль CS2 на этом ПК. В строке есть пароль.'};
  });
@@ -401,5 +418,6 @@ else app.whenReady().then(async()=>{
  packPoll=setInterval(()=>pollPack(),5*60*1000);
  if(app.isPackaged)autoUpdater.checkForUpdates().catch(e=>progress('Обновление лаунчера: '+e.message));
 }).catch(e=>{dialog.showErrorBox('KokkLauncher',e.message);app.quit()});
+app.on('will-quit',()=>{for(const file of visits)try{require('node:fs').rmSync(file,{force:true})}catch{}});
 app.on('before-quit',e=>{if(guarded){e.preventDefault();return;}practiceWatch?.abort();if(packPoll)clearInterval(packPoll);});
 app.on('window-all-closed',()=>app.quit());

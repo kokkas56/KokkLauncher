@@ -123,6 +123,7 @@ function drawKeys(){
   button.setAttribute('aria-label',title+' · '+button.textContent);
  }
  $('keySummary').textContent=Object.entries(savedKeys).map(([id,k])=>k?k+' '+({buy:'оружие',build:'стройка',orders:'приказы',shop:'улучшения',revive:'реанимация'})[id]:'').filter(Boolean).join('   ·   ')||'Автоназначение выключено';
+ $('joinSubmit').disabled=!!locked||!lastStatus.game||!!keyCapture||!!changedKeys();
  $('keySave').disabled=!!locked||!changedKeys()||!!keyCapture;
  $('keyReset').disabled=$('keyLeave').disabled=!!locked;
  $('keyCancel').disabled=!!locked||!changedKeys()&&!keyCapture;
@@ -187,10 +188,11 @@ function renderQuick(s){
  const q=s.siegeSession||{};
  for(const b of document.querySelectorAll('[data-role]'))b.disabled=busy||!s.game||(q.active&&!q.joined);
  $('quickMode').disabled=busy||q.active;editKeys(s);
- $('quickCopy').hidden=!q.ready;
+ $('quickCopy').hidden=!q.ready||!!q.solo;
  $('quickInvite').hidden=!q.active||!s.lanReady;
  $('quickLog').hidden=!q.log;
- $('quickStop').hidden=!q.active;
+ $('quickStop').hidden=!q.active||!!q.solo;
+ $('joinSubmit').disabled=busy||!s.game||!!q.active||!!changedKeys()||!!keyCapture;
  $('quickStatus').textContent=quickError||q.message||(!s.game?'Выбери папку CS2 в настройках.':'Стройка без волн · мышь ↑↓ для выбора · ЛКМ поставить · ПКМ отменить');
  if(q.active)for(const id of ['play','choose','install','supply','ordinary','importPack','repair','rollback','appUpdate'])$(id).disabled=true;
 }
@@ -200,6 +202,16 @@ for(const button of document.querySelectorAll('[data-role]'))button.onclick=()=>
  $('quickStatus').textContent='Готовлю запуск…';
  try{return await window.kokk.quickSiege(button.dataset.role,$('quickMode').value)}
  catch(e){quickError=e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/,'');throw e}
+ finally{quickBusy=false}
+});
+$('joinSubmit').onclick=()=>run(async()=>{
+ quickError='';quickBusy=true;
+ $('quickStatus').textContent='Подключаюсь через Steam…';
+ try{
+  const request=window.kokk.joinServer($('joinAddress').value,$('joinPassword').value);
+  $('joinPassword').value='';
+  const result=await request;quickError=result.message;return result;
+ }catch(e){quickError=e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/,'');throw e}
  finally{quickBusy=false}
 });
 $('quickStop').onclick=()=>run(async()=>{quickError='';$('quickStatus').textContent='Завершаю сервер…';return window.kokk.siegeStop()});

@@ -5,8 +5,8 @@ const pack=require('./pack.cjs'),sessions=require('./private-session.cjs');
 const {toggleMetaMod}=require('./game-mode.cjs');
 const packHash='e1a8f1ce24e670031637e6fe5ac794e6d80806a05f9939c5eecbbcd1744dad13';
 const pluginHashes={
- 'KokkBridge.dll':'092f43bdd189ce73ab36cbb4c670f4653cc49891ffd7045f0f42e8b40e4a9fa1',
- 'KokkBridge.deps.json':'9055ab3ad220ae2bed6187dec01abdd481302f059e38a92a5636ed190132d0ad'
+ 'KokkBridge.dll':'5ccbd4f86b00510b049441f73c3148dfdbee2c84b27e1865477197bac820243c',
+ 'KokkBridge.deps.json':'38cfcb5ba378277c7fe7fa268f201e4fe2f6473095848d05d4f07263d5d4d56a'
 };
 const plugin='addons/counterstrikesharp/plugins/KokkBridge';
 const port=27016;
@@ -27,81 +27,6 @@ async function plain(dir,create=true){
 }
 async function stat(name){
  try{return await fs.lstat(name)}catch(e){if(e.code!=='ENOENT')throw e;return null}
-}
-function skip(rel){
- const s=rel.replaceAll('\\','/').toLowerCase();
- if(s.startsWith('csgo/cfg/'))return !/^csgo\/cfg\/(?:gamemode_[a-z0-9_]+|config_default|game|settings|default|valve|server_default|gamemode|gamemodes|network|skill|listenserver_default)\.(?:cfg|txt|vdf)$/.test(s);
- return /^(csgo\/(addons[^/]*|logs|download|kokk_tools|cfg_backup|replays|maps\/workshop|gameinfo\.gi)|csgo_(community_)?addons)(\/|$)/.test(s)||/\.(log|dem|dmp)$/.test(s);
-}
-async function clone(root,target,progress,options={}){
- const io=options.io||(process.versions.electron?require('original-fs').promises:fs)||fs;
- let count=0;
- const queue=[];
- const gib=n=>(n/1073741824).toFixed(2)+' ГБ';
- const temp=dest=>path.join(path.dirname(dest),'.k-'+crypto.randomBytes(8).toString('hex'));
- function describe(error){return error.code||error.message||'ошибка'}
- async function stage(dir){
-  await plain(path.join(target,dir));
-  for(const entry of await fs.readdir(path.join(root,dir),{withFileTypes:true})){
-   const rel=path.join(dir,entry.name);
-   if(entry.isSymbolicLink()||skip(rel))continue;
-   if(entry.isDirectory()){await stage(rel);continue}
-   if(!entry.isFile())continue;
-   const source=path.join(root,rel),dest=path.join(target,rel);
-   const from=await fs.lstat(source),to=await stat(dest),vpk=/\.vpk$/i.test(rel);
-   if(!from.isFile())continue;
-   if(to?.isSymbolicLink()){
-    if(vpk&&path.resolve(await fs.readlink(dest))===source)continue;
-    throw Error('Посторонняя ссылка в серверной копии · '+rel);
-   }
-   if(to&&!to.isFile())throw Error('Путь сервера занят · '+rel);
-   if(++count%500===0)progress('Проверено файлов · '+count);
-   if(to&&to.size===from.size&&Math.abs(to.mtimeMs-from.mtimeMs)<1&&
-      (!vpk||from.dev===to.dev&&from.ino===to.ino||to.nlink===1))continue;
-   if(!vpk){queue.push({source,dest,rel,from});continue}
-   const tmp=temp(dest);
-   try{
-    try{await io.link(source,tmp)}
-    catch(hard){
-     if(hard.code==='EEXIST')throw hard;
-     try{await io.symlink(source,tmp,'file')}
-     catch(soft){
-      if(soft.code==='EEXIST')throw soft;
-      queue.push({source,dest,rel,from,reason:describe(hard)+' / '+describe(soft)});continue;
-     }
-    }
-    await fs.rename(tmp,dest);
-   }catch(e){throw Error('Установка '+rel+' · '+describe(e))}
-   finally{await fs.rm(tmp,{force:true}).catch(()=>{})}
-  }
- }
- await stage('');
- const total=queue.reduce((n,f)=>n+f.from.size,0);
- const fallback=queue.filter(f=>f.reason);
- const extra=fallback.reduce((n,f)=>n+f.from.size,0);
- const disk=await io.statfs(target);
- const free=disk.bavail*disk.bsize;
- const first=fallback[0];
- const detail=first?' · '+first.rel+' ('+first.reason+')':'';
- if(total+512*1024*1024>free)throw Error('Для сервера требуется '+gib(total+512*1024*1024)+', свободно '+gib(free)+detail);
- if(extra>=1024**3&&(!options.approveCopy||!await options.approveCopy({size:gib(extra),free:gib(free),count:fallback.length,detail})))
-  throw Error('Копирование отменено. Установленные файлы сохранятся для следующего запуска.');
- let copied=0,last=-1;
- for(const {source,dest,rel,from,reason} of queue){
-  const tmp=temp(dest);
-  try{
-   const pct=Math.floor(copied*100/Math.max(1,total));
-   if(pct!==last){last=pct;progress((extra?'Копирование файлов сервера':'Подготовка сервера')+' · '+pct+'% · '+gib(total))}
-   await io.copyFile(source,tmp,fs.constants.COPYFILE_EXCL|fs.constants.COPYFILE_FICLONE);
-   const after=await fs.lstat(source);
-   if(after.size!==from.size||after.mtimeMs!==from.mtimeMs||(await fs.stat(tmp)).size!==from.size)throw Error('CS2 обновляется. Повтори после завершения загрузки в Steam.');
-   await fs.utimes(tmp,from.atime,from.mtime);
-   await fs.rename(tmp,dest);
-   copied+=from.size;
-  }catch(e){throw Error('Не удалось скопировать '+rel+' · '+describe(e)+(reason?' · ссылки '+reason:''))}
-  finally{await fs.rm(tmp,{force:true}).catch(()=>{})}
- }
- return {copied,fallback:fallback.length};
 }
 async function deploy(csgo,resources,progress){
  await verify(resources);
@@ -129,50 +54,132 @@ async function deploy(csgo,resources,progress){
    if(await pack.fileHash(path.join(csgo,plugin,name))!==sha)throw Error('Ошибка установки '+name);
  }finally{await fs.rm(temp,{recursive:true,force:true})}
 }
-function parameters(network,pass,bind){
+function paths(game){
+ const root=path.dirname(game);
+ if(path.basename(game).toLowerCase()!=='csgo'||path.basename(root).toLowerCase()!=='game'||/kokk(siegehost|privateserver_310)/i.test(root))throw Error('Выбери папку обычной CS2');
+ const base=path.join(path.dirname(root),'KokkSiegeRuntime');
+ return {base,exe:path.join(root,'bin','win64','cs2.exe'),work:path.dirname(root),game,
+  live:path.join(game,'addons'),cache:path.join(base,'addons'),held:path.join(base,'saved-addons'),
+  info:path.join(game,'gameinfo.gi'),journal:path.join(base,'restore.json'),stamp:path.join(base,'.owner'),
+  logs:path.join(base,'addons/counterstrikesharp/plugins/KokkBridge')};
+}
+async function owner(p,create){
+ if(!await stat(p.base)){
+  if(!create)return false;
+  await fs.mkdir(p.base);
+  await fs.writeFile(p.stamp,p.game,{flag:'wx'});
+ }
+ await plain(p.base,false);
+ if(!(await stat(p.stamp))?.isFile()||await fs.readFile(p.stamp,'utf8')!==p.game)throw Error('Занята папка KokkSiegeRuntime. Файлы не изменены.');
+ return true;
+}
+async function restoreInfo(p,original){
+ const before=Buffer.from(original,'base64');
+ if(!(await stat(p.info))?.isFile())throw Error('Проверь gameinfo.gi. Резервная копия сохранена.');
+ const now=await fs.readFile(p.info);
+ if(now.equals(before))return;
+ const patched=Buffer.from(toggleMetaMod(before.toString('utf8'),true));
+ if(now.equals(patched))await pack.atomicWrite(p.info,before);
+ else if(await pack.metamodStatus(p.game)!=='inactive')throw Error('gameinfo.gi изменён извне. Исходная копия сохранена в KokkSiegeRuntime.');
+ // Steam may have updated the unmodified game. Never overwrite its new version.
+}
+function transient(p,id){
+ return ['host','join'].map(kind=>path.join(p.game,'cfg','kokk_'+kind+'_'+id+'.cfg'));
+}
+async function recover(game){
+ if(!game)return;
+ const p=paths(game);
+ if(!await owner(p,false)||!await stat(p.journal))return;
+ const file=await fs.lstat(p.journal);
+ if(!file.isFile()||file.size>4000000)throw Error('Проверь файл восстановления Осады.');
+ const j=JSON.parse(await fs.readFile(p.journal,'utf8'));
+ if(!/^[a-f0-9]{32}$/.test(j.id)||typeof j.original!=='string'||typeof j.hadAddons!=='boolean')throw Error('Проверь файл восстановления Осады.');
+ await restoreInfo(p,j.original);
+ await plain(path.join(game,'cfg'),false);
+ for(const f of transient(p,j.id))await fs.rm(f,{force:true});
+ if(await stat(p.live)){
+  await plain(p.live,false);
+  const marker=path.join(p.live,'.kokk-instance');
+  if((await stat(marker))?.isFile()&&await fs.readFile(marker,'utf8')===j.id){
+   if(await stat(p.cache))throw Error('Папка модулей занята. Резервная копия сохранена.');
+   await fs.rename(p.live,p.cache);
+  }
+ }
+ if(await stat(p.held)){
+  await plain(p.held,false);
+  if(await stat(p.live))throw Error('Появилась другая папка addons. Старая сохранена в KokkSiegeRuntime/saved-addons.');
+  await fs.rename(p.held,p.live);
+ }
+ if(j.hadAddons&&!await stat(p.live))throw Error('Не найдена исходная папка addons. Проверь KokkSiegeRuntime.');
+ if(!j.hadAddons&&await stat(p.live))throw Error('Не удалось определить владельца addons. Чужие файлы не изменены.');
+ await fs.rm(p.journal);
+}
+async function mount(game,resources,progress,install=deploy,assertIdle=async()=>{}){
+ const p=paths(game);
+ await owner(p,true);await recover(game);
+ if(await stat(p.held))throw Error('Сначала проверь KokkSiegeRuntime/saved-addons.');
+ await plain(path.join(game,'cfg'),false);
+ if(!(await stat(p.exe))?.isFile()||!(await stat(p.info))?.isFile())throw Error('Выбери установленную CS2.');
+ if(await stat(p.live))await plain(p.live,false);
+ const original=await fs.readFile(p.info);
+ if(original.length>2000000||!Buffer.from(original.toString()).equals(original)||await pack.metamodStatus(game)!=='inactive')throw Error('Для запуска нужна обычная CS2 с отключённым MetaMod.');
+ const modified=toggleMetaMod(original.toString(),true);
+ const id=crypto.randomBytes(16).toString('hex');
+ if(await stat(p.cache))await plain(p.cache,false);
+ await install(p.base,resources,progress);
+ await plain(p.cache,false);
+ await pack.atomicWrite(path.join(p.cache,'.kokk-instance'),id);
+ await assertIdle();
+ const j={id,hadAddons:!!await stat(p.live),original:original.toString('base64')};
+ if(!(await fs.readFile(p.info)).equals(original))throw Error('CS2 обновляется. Повтори запуск после обновления.');
+ await pack.atomicWrite(p.journal,JSON.stringify(j));
+ try{
+  if(j.hadAddons)await fs.rename(p.live,p.held);
+  await fs.rename(p.cache,p.live);
+  await pack.atomicWrite(p.info,modified);
+  return {...p,id,restore:()=>restoreInfo(p,j.original),unmount:()=>recover(game)};
+ }catch(e){await recover(game);throw e}
+}
+function visit(address,password,layout){
+ const parts=typeof address==='string'&&address.trim().match(/^([\d.]+)(?::(\d{1,5}))?$/);
+ if(!parts)throw Error('Укажи IPv4 и порт сервера.');
+ const target=sessions.endpoint(parts[1],parts[2]?Number(parts[2]):27015);
+ if(typeof password!=='string'||password.length>64||/[^a-zA-Z0-9._!@#%+=-]/.test(password))throw Error('Допустимы латинские буквы, цифры и . _ ! @ # % + = - (до 64 знаков).');
+ return keys.cfg(keys.validate(layout))+'password "'+password+'"\r\nconnect '+target+'\r\n';
+}
+function parameters(network,pass,bind,host='kokk_host.cfg',join='kokk_join.cfg'){
  validate('build',network,bind);
+ const solo=network==='solo';
  const connect=sessions.invite('127.0.0.1',pass,port);
  const config=['sv_password '+pass,'sv_lan '+(network==='internet'?0:1),'hostname "Kokk Siege | Private"','sv_hibernate_when_empty 0','sv_cheats 1','mp_bot_ai_bt ""','mp_autoteambalance 0','mp_limitteams 0','bot_quota 0','mp_warmuptime 3600'].join('\r\n')+'\r\n';
- const args=['-dedicated','-console','-insecure','-port',String(port),...(network==='solo'?['-ip','127.0.0.1']:[]),'-maxplayers_override','32','+game_type','0','+game_mode','1','+exec','server.cfg','+map','de_dust2'];
- const join=keys.cfg(bind)+connect.replace('; ','\r\n')+'\r\n';
- return {config,args,join,connect};
+ const mode=['-insecure','-maxplayers_override','32','+game_type','0','+game_mode','1'];
+ const args=solo?[]:['-dedicated','-console','-port',String(port),...mode,'+servercfgfile',host,'+exec',host,'+map','de_dust2'];
+ const clientArgs=solo?['-applaunch','730',...mode,'-ip','127.0.0.1','+sv_lan','1','+sv_cheats','1','+exec',host,'+map','de_dust2']:
+  ['-applaunch','730','-insecure','+exec',join];
+ return {solo,args,clientArgs,connect:solo?'':connect,config:config+(solo?keys.cfg(bind):''),join:solo?'':keys.cfg(bind)+connect.replace('; ','\r\n')+'\r\n'};
 }
-async function prepare(game,resources,network,pass,bind,progress,approveCopy){
- const root=path.dirname(game),base=path.join(path.dirname(root),'KokkSiegeHost');
- if(path.basename(game).toLowerCase()!=='csgo'||path.basename(root).toLowerCase()!=='game'||/kokk(siegehost|privateserver_310)/i.test(root))throw Error('Выбери папку обычной CS2');
- const stamp=path.join(base,'.launcher-owner');
- if(await stat(base)){
-  await plain(base,false);
-  if((await stat(stamp))?.isSymbolicLink()||await fs.readFile(stamp,'utf8').catch(()=>'')!==root)throw Error('Папка KokkSiegeHost занята. Чужие файлы не изменены.');
- }else{await fs.mkdir(base);await fs.writeFile(stamp,root,{flag:'wx'})}
- const target=path.join(base,'game'),csgo=path.join(target,'csgo');
- const info=toggleMetaMod(await fs.readFile(path.join(game,'gameinfo.gi'),'utf8'),true);
- await plain(path.join(game,'cfg'),false);
- progress('Подготавливаю отдельный сервер Dust II…');
- await clone(root,target,progress,{approveCopy});
- await plain(path.join(csgo,'cfg'));
- await pack.atomicWrite(path.join(csgo,'gameinfo.gi'),info);
- await pack.atomicWrite(path.join(base,'steam_appid.txt'),'730');
- await deploy(csgo,resources,progress);
- const dir=path.join(csgo,plugin),log=path.join(dir,'kokk_runtime.log');
- const request=path.join(dir,'kokk_request.txt');
- const cfg=path.join(csgo,'cfg/server.cfg'),marker=path.join(dir,'kokk_launcher_session.txt');
+async function prepare(game,resources,network,pass,bind,progress,assertIdle){
+ validate('build',network,bind);
+ sessions.invite('127.0.0.1',pass,port);
+ const p=await mount(game,resources,progress,deploy,assertIdle);
+ const [cfg,joinFile]=transient(p,p.id);
+ const params=parameters(network,pass,bind,path.basename(cfg),path.basename(joinFile));
+ const dir=path.join(game,plugin),log=path.join(dir,'kokk_runtime.log');
+ const request=path.join(dir,'kokk_request.txt'),marker=path.join(dir,'kokk_launcher_session.txt');
  const lan=path.join(dir,'kokk_private_lan.txt'),net=path.join(dir,'kokk_private_internet.txt');
- const name='kokk_join_'+crypto.randomBytes(12).toString('hex')+'.cfg';
- const joinFile=path.join(game,'cfg',name);
- const params=parameters(network,pass,bind);
  const keyFile=path.join(dir,'kokk_build_key.txt');
- const clean=()=>Promise.all([request,cfg,marker,lan,net,joinFile,keyFile].map(f=>fs.rm(f,{force:true})));
- await clean();
+ const clear=()=>Promise.all([request,marker,lan,net,keyFile].map(f=>fs.rm(f,{force:true})));
+ const clean=async()=>{try{await clear()}finally{await p.unmount()}};
  try{
+  await clear();
   if(await stat(log))await fs.rename(log,log+'.previous');
-  await pack.atomicWrite(cfg,params.config);
-  await pack.atomicWrite(marker,'launcher-042');
+  await fs.writeFile(cfg,params.config,{flag:'wx'});
+  await pack.atomicWrite(marker,params.solo?'launcher-solo-043':'launcher-host-043');
   await pack.atomicWrite(keyFile,bind.build);
   if(network==='internet')await pack.atomicWrite(net,sessions.internetMarker(pass));
-  else await pack.atomicWrite(lan,'private-lan-v1');
-  return {...params,dir,log,base,exe:path.join(target,'bin/win64/cs2.exe'),joinFile,clean,
-   clientArgs:['-applaunch','730','-insecure','+exec',name],
+  if(network==='lan')await pack.atomicWrite(lan,'private-lan-v1');
+  return {...params,dir,log,base:p.work,exe:p.exe,joinFile,logs:p.logs,clean,
+   ready:async()=>{await p.restore();if(params.solo)await fs.rm(cfg,{force:true})},
    command:async role=>{
     if(!roles.has(role)&&role!=='exit')throw Error('Недопустимая команда');
     if(role!=='exit'&&await stat(request))throw Error('Подожди ответа сервера');
@@ -185,4 +192,4 @@ function heartbeat(line){
  if(!m)return null;
  return {phase:m[1],players:Number(m[2]),local:m[3]==='1',nav:m[4]==='1',director:m[5]==='1'};
 }
-module.exports={packHash,port,parameters,validate,verify,clone,skip,prepare,heartbeat};
+module.exports={visit,packHash,port,parameters,validate,verify,mount,recover,prepare,heartbeat};
