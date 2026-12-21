@@ -21,3 +21,16 @@ test('online activation never accepts LAN or unprotected sessions',()=>{
  assert.equal(practice.ready([start,tick],'de_dust2','lan'),false);
  assert.equal(practice.ready([start,tick],'de_dust2','solo'),false);
 });
+test('Radmin requires the VPN adapter or a confirmed Windows description',()=>{
+ const ip=address=>({address,internal:false,family:'IPv4'});
+ const list={Ethernet:[ip('192.168.3.2'),ip('26.99.0.4')],'Radmin VPN':[ip('26.10.11.12'),{...ip('26.9.9.9'),internal:true}]};
+ assert.deepEqual(s.adapters(list),{local:['192.168.3.2'],vpn:['26.10.11.12']});
+ assert.deepEqual(s.adapters(list,['26.99.0.4','26.0.0.1']).vpn,['26.10.11.12','26.99.0.4']);
+ assert.deepEqual(s.adapters({Ethernet:[ip('26.5.6.7')]}).vpn,[]);
+});
+test('Radmin opt-in is tied to one interface and a session, without a plaintext password',()=>{
+ const value=s.radminMarker(pass,'26.12.34.56');
+ assert.match(value,/^private-radmin-v1 \d+ [a-f0-9]{64} 26\.12\.34\.56$/);
+ assert.ok(!value.includes(pass));
+ for(const bad of ['10.0.0.1','26.123','26.1.1.1;exit','26.0.0.256','127.0.0.1'])assert.throws(()=>s.radminMarker(pass,bad));
+});

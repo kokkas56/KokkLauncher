@@ -6,8 +6,8 @@ const pack=require('./pack.cjs'),sessions=require('./private-session.cjs');
 const {toggleMetaMod}=require('./game-mode.cjs');
 const packHash='e1a8f1ce24e670031637e6fe5ac794e6d80806a05f9939c5eecbbcd1744dad13';
 const pluginHashes={
- 'KokkBridge.dll':'21409c7a905f932953e9481783c9b6b5c399f17409bf514d8cb7820eb5064fc1',
- 'KokkBridge.deps.json':'75682a76353de0ae48125289356b7374fbfb981ae40c738ca37cdb8f497cacee'
+ 'KokkBridge.dll':'3746bc3fc365cbfee76e752f2f3c95a7b5f61906e080b160c9613eb8143b3c57',
+ 'KokkBridge.deps.json':'6e7fcb9cfbc474f69e94600e67e1caf2d38c727a7b853da16a1a36aa7246f546'
 };
 const plugin='addons/counterstrikesharp/plugins/KokkBridge';
 const port=27016;
@@ -233,7 +233,8 @@ async function fenixParameters(game,resources,network,pass,bind,host,guard,selec
    reload:'sv_cheats 1; exec_async '+stem,
    retry:(shared?'exec '+guard+'; ':'')+launch.join(' ').slice(1)+'; exec_async '+stem,join:'',connect:''};
 }
-async function prepare(game,resources,network,pass,bind,progress,assertIdle,selection=null){
+async function prepare(game,resources,network,pass,bind,progress,assertIdle,selection=null,vpn=''){
+ if(vpn&&(network!=='lan'||!sessions.isRadminIP(vpn)))throw Error('Проверь адаптер Radmin VPN.');
  validate('build',network,bind);
  sessions.invite('127.0.0.1',pass,port);
  const p=await mount(game,resources,progress,deploy,assertIdle);
@@ -248,7 +249,18 @@ async function prepare(game,resources,network,pass,bind,progress,assertIdle,sele
  const clear=()=>Promise.all([request,marker,lan,net,keyFile,modelsFile,...catalog].map(f=>fs.rm(f,{force:true})));
  const clean=async()=>{try{await clear()}finally{await p.unmount()}};
  try{
-  params=selection?await fenixParameters(game,resources,network,pass,bind,path.basename(cfg),path.basename(joinFile),selection):parameters(network,pass,bind,path.basename(cfg),path.basename(joinFile));
+  // Radmin peers can live on different /24s. Use an authenticated match on the selected interface.
+  const transport=vpn?'internet':network;
+  params=selection?await fenixParameters(game,resources,transport,pass,bind,path.basename(cfg),path.basename(joinFile),selection):parameters(transport,pass,bind,path.basename(cfg),path.basename(joinFile));
+  if(vpn){
+   const args=selection?params.clientArgs:params.args;
+   args.splice(args.indexOf('-port'),0,'-ip',vpn);
+   if(selection)params.config+='\r\n'+params.guard;
+   if(!selection){
+    params.connect=sessions.invite(vpn,pass,port);
+    params.join=keys.cfg(bind)+params.connect.replace('; ','\r\n')+'\r\n';
+   }
+  }
   await clear();
   if(params.guard)await fs.writeFile(joinFile,params.guard,{flag:'wx'});
   if(await stat(log))await fs.rename(log,log+'.previous');
@@ -260,7 +272,8 @@ async function prepare(game,resources,network,pass,bind,progress,assertIdle,sele
   if(modelMode==='custom')await pack.atomicWrite(modelsFile,'fort0413');
   progress(kit.status[modelMode]);
   if(network==='internet')await pack.atomicWrite(net,sessions.internetMarker(pass));
-  if(network==='lan'||network==='local')await pack.atomicWrite(lan,'private-lan-v1');
+  if(vpn)await pack.atomicWrite(net,sessions.radminMarker(pass,vpn));
+  else if(network==='lan'||network==='local')await pack.atomicWrite(lan,'private-lan-v1');
   return {...params,modelMode,dir,log,base:p.work,exe:p.exe,joinFile,logs:p.logs,clean,
    ready:p.restore,
    command:async role=>{

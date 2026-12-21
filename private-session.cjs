@@ -26,3 +26,23 @@ function readyMode(line,value){
  return lan&&local&&!privateLan&&!internet;
 }
 module.exports={mode,password,internetMarker,endpoint,invite,readyMode};
+
+// A 26.x address by itself is not evidence that the Radmin adapter is active.
+function isRadminIP(ip){return net.isIP(ip)===4&&ip.startsWith('26.')}
+function adapters(interfaces,verified=[]){
+ const local=new Set(),vpn=new Set();
+ for(const [name,entries] of Object.entries(interfaces))for(const item of entries||[]){
+  if(!item||item.internal||item.family!=='IPv4'||net.isIP(item.address)!==4)continue;
+  const ip=item.address;
+  if(isRadminIP(ip)&&(/\bRadmin[ -]*VPN\b/i.test(name)||verified.includes(ip)))vpn.add(ip);
+  if(/^10\.|^192\.168\.|^172\.(1[6-9]|2[0-9]|3[01])\./.test(ip))local.add(ip);
+ }
+ return {local:[...local].sort(),vpn:[...vpn].sort()};
+}
+function radminMarker(password,ip){
+ if(!isRadminIP(ip))throw Error('Проверь адрес Radmin VPN');
+ return internetMarker(password).replace('private-internet-v1','private-radmin-v1')+' '+ip;
+}
+module.exports.adapters=adapters;
+module.exports.isRadminIP=isRadminIP;
+module.exports.radminMarker=radminMarker;

@@ -21,16 +21,41 @@ function installNightPreviewFallback(){
  img.addEventListener('error',fallback);
  if(img.complete&&!img.naturalWidth)fallback();
 }
+function networkChoices(s){
+ const select=$('fenixAdapter'),previous=select.value;
+ const vpns=s.radmin||[];
+ const active=s.siegeSession?.active;
+ select.replaceChildren();
+ for(const ip of new Set([...(s.activeVpn?[s.activeVpn]:[]),...vpns]))select.add(new Option('Radmin VPN · '+ip,ip));
+ if(s.lanAddresses?.length||!select.length)select.add(new Option('Обычная локальная сеть',''));
+ if(active)select.value=s.activeVpn||'';
+ else if([...select.options].some(o=>o.value===previous)&&(previous||select.dataset.manual))select.value=previous;
+ select.disabled=!!active||busy;
+}
+function startFenix(network,selection){
+ const adapter=$('fenixAdapter');
+ if(network==='lan'&&adapter.options.length&&(adapter.value||adapter.dataset.manual))
+  return window.kokk.quickSiege('fenix',network,selection,adapter.value);
+ return window.kokk.quickSiege('fenix',network,selection);
+}
 function fenixControls(){
  const q=lastStatus.siegeSession||{},card=cards().find(b=>b.dataset.map===selectedMap);
  $('fenixMatch').hidden=siegeSelected();
  $('fenixPlay').disabled=busy||!lastStatus.game||!!q.active||!!changedKeys()||!!keyCapture||!card||card.hidden||card.dataset.available==='no'||siegeSelected();
  $('fenixTitle').textContent='FENIX + стройка · '+(lastStatus.mapInfo?.[selectedMap]?.name||selectedMap);
  const key=lastStatus.siegeKeys?.current?.build;
- $('fenixTools').hidden=!q.fenix&&!q.lastFenix;
+ const mode=q.active?lastStatus.sessionMode:$('sessionMode').value;
+ const shared=['lan','internet'].includes(mode)&&(!q.active||q.fenix);
+ $('fenixAdapterBox').hidden=mode!=='lan'||!shared||!(lastStatus.radmin?.length||lastStatus.activeVpn);
+ $('fenixTools').hidden=!shared&&!q.fenix&&!q.lastFenix;
  $('fenixRetry').hidden=!q.fenix||!q.active;
  $('fenixRetry').textContent=q.joined?'Скопировать перезапуск FENIX':'Команда для консоли';
- $('fenixInvite').hidden=!q.fenix||!q.joined||!lastStatus.lanReady;
+ const ready=!!(shared&&q.active&&q.fenix&&q.joined&&lastStatus.lanReady);
+ $('fenixInvite').hidden=!shared;
+ $('fenixInvite').disabled=busy||!ready;
+ $('inviteState').hidden=!shared;
+ $('inviteState').classList.toggle('ready',ready);
+ $('inviteState').textContent=ready?(lastStatus.activeVpn?'Нажми, чтобы скопировать приглашение Radmin VPN':mode==='lan'?'Нажми, чтобы скопировать приглашение':'Укажи адрес для приглашения'):q.active?'Ждём твоего входа на карту…':'После входа на карту вернись сюда через Alt+Tab';
  $('fenixReport').hidden=!q.report;
  $('fenixPreset').disabled=!!q.active||busy;
  $('sessionMode').disabled=!!q.fenix||busy;
@@ -61,7 +86,7 @@ function updateMap(){
 }
 let lastStatus={};
 function renderLan(s){
- const select=$('lanAddress'),old=select.value;select.replaceChildren();for(const address of s.lanAddresses||[]){const o=document.createElement('option');o.value=address;o.textContent=address;select.append(o);}if([...select.options].some(o=>o.value===old))select.value=old;
+ const select=$('lanAddress'),old=select.value;select.replaceChildren();for(const address of s.activeVpn?[s.activeVpn]:s.lanAddresses||[]){const o=document.createElement('option');o.value=address;o.textContent=s.activeVpn?'Radmin VPN · '+address:address;select.append(o);}if([...select.options].some(o=>o.value===old))select.value=old;
  const chosen=$('sessionMode').value,active=s.lanReady?s.sessionMode:chosen,online=active==='internet';
  $('lanInvite').hidden=chosen==='solo'&&!s.lanReady;
  $('lanAddressBox').hidden=online;$('internetAddressBox').hidden=!online;
@@ -71,6 +96,7 @@ function renderLan(s){
 }
 
 function renderMaps(s){
+ networkChoices(s);
  lastStatus=s;inventory=s.mapInventory||{known:false,ids:[]};
  for(const id of inventory.ids){if(cards().some(b=>b.dataset.map===id))continue;const b=document.createElement('button');b.type='button';b.className='map-card';b.dataset.map=id;const span=document.createElement('span');span.textContent=id.slice(3).replaceAll('_',' ');b.append(span);$('mapCards').append(b);}
  for(const b of cards()){b.dataset.available=(b.dataset.map==='de_dust2_night'?inventory.workshop?.de_dust2_night==='3447707473':inventory.ids.includes(b.dataset.map))?'yes':b.dataset.map==='de_dust2_night'?'unknown':inventory.known?'no':'unknown';b.dataset.source=b.dataset.map==='de_dust2_night'||inventory.workshop?.[b.dataset.map]?'workshop':'local';decorateMap(b,s.mapInfo?.[b.dataset.map]);}
@@ -222,7 +248,7 @@ $('quickFenix').onclick=()=>run(async()=>{
  const mode=$('quickMode').value;
  const network=mode==='local'?'solo':mode;
  $('quickStatus').textContent='FENIX · открываю Dust II в клиенте CS2…';
- try{return await window.kokk.quickSiege('fenix',network,{map:'de_dust2',settings:$('fenixPreset').checked?readTraining():null})}
+ try{return await startFenix(network,{map:'de_dust2',settings:$('fenixPreset').checked?readTraining():null})}
  catch(e){quickError=e.message;throw e}
  finally{quickBusy=false}
 });
@@ -232,6 +258,16 @@ for(const button of document.querySelectorAll('[data-role]'))button.onclick=()=>
  try{return await window.kokk.quickSiege(button.dataset.role,$('quickMode').value)}
  catch(e){quickError=e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/,'');throw e}
  finally{quickBusy=false}
+});
+$('joinAddress').addEventListener('paste',event=>{
+ const text=event.clipboardData?.getData('text/plain')?.trim()||'';
+ if(!/^password\b/i.test(text)&&!text.includes(';'))return;
+ event.preventDefault();
+ const match=/^password ([a-f0-9]{32}); connect ((?:\d{1,3}\.){3}\d{1,3}:\d{1,5})$/.exec(text);
+ $('joinPassword').value='';$('joinAddress').value='';
+ if(!match){$('quickStatus').textContent='Скопируй приглашение заново через «Вход для друга».';return}
+ $('joinAddress').value=match[2];$('joinPassword').value=match[1];
+ $('joinSubmit').focus();
 });
 $('joinSubmit').onclick=()=>run(async()=>{
  quickError='';quickBusy=true;
@@ -247,7 +283,17 @@ $('quickStop').onclick=()=>run(async()=>{quickError='';$('quickStatus').textCont
 $('quickLog').onclick=()=>run(()=>window.kokk.siegeLog());
 $('quickReport').onclick=()=>run(async()=>{const r=await window.kokk.siegeReport();quickError=r.message;return r});
 $('quickCopy').onclick=()=>run(async()=>{const r=await window.kokk.siegeConnect();quickError=r.message;return r});
-$('quickInvite').onclick=()=>{$('lanInvite').scrollIntoView({block:'center'});$(lastStatus.sessionMode==='internet'?'internetAddress':'lanAddress').focus()};
+$('quickInvite').onclick=()=>{
+ if(lastStatus.sessionMode==='lan'&&lastStatus.lanReady&&$('lanAddress').value){
+  return run(async()=>{
+   try{
+    const reply=await window.kokk.copyLanInvite($('lanAddress').value);
+    quickError='Приглашение скопировано. Отправь другу в личные сообщения.';
+    return reply;
+   }catch(e){quickError=e.message;throw e}
+  });
+ }
+ $('lanInvite').scrollIntoView({block:'center'});$(lastStatus.sessionMode==='internet'?'internetAddress':'lanAddress').focus()};
 async function run(fn){if(busy)return;busy=true;for(const b of document.querySelectorAll('button'))b.disabled=true;try{const result=await fn();if(result&&result.message)$('log').textContent=result.message;}catch(e){$('log').textContent=e.message;}finally{busy=false;for(const b of document.querySelectorAll('button'))b.disabled=false;try{render(await window.kokk.status());}catch(e){$('log').textContent=e.message;}}}
 for(const id of ['choose','check','install','importPack','rollback','audit','repair','diagnose','appUpdate'])$(id).onclick=()=>run(()=>window.kokk[id]());
 $('mapWorkshop').onclick=()=>run(()=>window.kokk.openWorkshop(selectedMap));
@@ -255,12 +301,16 @@ $('mapRefresh').onclick=()=>run(async()=>({message:'Список карт обн
 $('fenixRetry').onclick=$('quickCopy').onclick;
 $('fenixInvite').onclick=$('quickInvite').onclick;
 $('fenixReport').onclick=$('quickReport').onclick;
+$('fenixAdapter').onchange=()=>{$('fenixAdapter').dataset.manual='1'};
+window.addEventListener('focus',async()=>{
+ if(!busy&&!lastStatus.siegeSession?.active&&lastStatus.game)try{const s=await window.kokk.status();if(!busy&&!lastStatus.siegeSession?.active)render(s)}catch{}
+});
 $('sessionMode').onchange=()=>{renderLan(lastStatus);fenixControls()};
 $('fenixPreset').onchange=fenixControls;
 $('fenixPlay').onclick=()=>run(async()=>{
  quickError='';quickBusy=true;
  $('fenixHint').textContent='Готовлю тренировку…';
- try{return await window.kokk.quickSiege('fenix',$('sessionMode').value,{map:selectedMap,settings:$('fenixPreset').checked?readTraining():null})}
+ try{return await startFenix($('sessionMode').value,{map:selectedMap,settings:$('fenixPreset').checked?readTraining():null})}
  catch(e){quickError=e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/,'');throw e}
  finally{quickBusy=false}
 });

@@ -305,3 +305,8 @@ test('ghost key respects migrated controls, empty bindings and conflicts',()=>{
  assert.throws(()=>keys.validate({...old,ghost:'C'}));
  assert.doesNotMatch(keys.cfg({...old,ghost:''}),/ghost/);
 });
+test('VPN bind requires a LAN launch and a valid adapter address',async()=>{
+ const server=require('../siege-server.cjs');
+ for(const [mode,ip] of [['internet','26.1.2.3'],['solo','26.1.2.3'],['lan','1.2.3.4'],['lan','26.1.2.3;exit']])
+  await assert.rejects(server.prepare('','',mode,pass,keys.defaults,null,null,null,ip),/Radmin VPN/);
+});

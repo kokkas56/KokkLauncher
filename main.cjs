@@ -17,10 +17,21 @@ const siegeLaunch=require('./siege-launch.cjs');
 const wheelLaunch=require('./wheel-launch.cjs');
 let practiceWatch=null,lanSession=null;
 const LAN_PORT=27015;
-function lanAddresses(){return [...new Set(Object.values(os.networkInterfaces()).flat().filter(x=>x&&!x.internal&&x.family==='IPv4').map(x=>x.address).filter(x=>/^10\.|^192\.168\.|^172\.(1[6-9]|2[0-9]|3[01])\./.test(x)))].sort();}
+function lanAddresses(){return sessions.adapters(os.networkInterfaces()).local}
+async function lanOptions(){
+ const interfaces=os.networkInterfaces(),found=sessions.adapters(interfaces);
+ if(found.vpn.length||process.platform!=='win32'||!Object.values(interfaces).flat().some(n=>n&&!n.internal&&sessions.isRadminIP(n.address)))return found;
+ // Windows may expose only the alias "Ethernet 2". Check the adapter description too.
+ const script="[System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces() | Where-Object { $_.OperationalStatus -eq 'Up' -and $_.Description -match 'Radmin[ -]*VPN' } | ForEach-Object { $_.GetIPProperties().UnicastAddresses | ForEach-Object { $_.Address.ToString() } }";
+ try{
+  const {stdout}=await exec(path.join(process.env.SystemRoot||'C:\\Windows','System32','WindowsPowerShell','v1.0','powershell.exe'),['-NoProfile','-NonInteractive','-Command',script],{windowsHide:true,timeout:3500,maxBuffer:8192});
+  return sessions.adapters(interfaces,stdout.trim().split(/\s+/));
+ }catch{return found}
+}
 async function copyLanInvite(address){
  if(!lanSession||!lanSession.confirmed||lanSession.game!==game||Date.now()>=lanSession.expires)throw Error('Нет подтверждённой приватной сессии.');
- if(lanSession.mode==='lan'&&!lanAddresses().includes(address))throw Error('Выбранный локальный адрес недоступен.');
+ if(lanSession.vpn&&(lanSession.vpn!==address||!(await lanOptions()).vpn.includes(address)))throw Error('Проверь подключение к Radmin VPN. Адрес хоста изменился или недоступен.');
+ if(!lanSession.vpn&&lanSession.mode==='lan'&&!lanAddresses().includes(address))throw Error('Выбранный локальный адрес недоступен.');
  if(lanSession.mode==='internet'&&!address)throw Error('Укажи внешний IPv4-адрес хоста.');
  const r=await exec('tasklist.exe',['/FI','IMAGENAME eq cs2.exe','/FO','CSV','/NH'],{windowsHide:true});
  if(!/"cs2\.exe"/i.test(r.stdout)){lanSession=null;throw Error('CS2 не запущена.');}
@@ -66,7 +77,7 @@ async function autoGame(){
  return '';
 }
 function current(){return store.games[game]||null}
-async function status(){const mapInventory=await mapCatalog.installedMaps(game,steam);const mapInfo=Object.fromEntries(await Promise.all([...new Set([...mapCatalog.catalog.keys(),...mapInventory.ids])].map(async id=>[id,{...mapCatalog.mapInfo(id),capacity:await mapCatalog.mapCapacity(game,id,mapInventory.workshop[id]||null)}])));return {siegeKeys:keys.describe(store.siegeKeys),siegeSession:{fenix:!!dedicated?.setup?.fenix,lastFenix:!dedicated&&/\n(?:solo|lan|internet) \/ fenix \/ /.test(lastReport),report:!!lastReport,solo:!!dedicated?.setup?.solo,active:!!dedicated,joined:!!dedicated?.joined,ready:!!dedicated?.ready,message:siegeMessage,log:!!lastSiegeLog},mapInventory,mapInfo,game,installed:current()?.tag||'',latest:latest?.tag||'',notes:latest?.notes||'',packCheckError,lanAddresses:lanAddresses(),lanReady:Boolean(lanSession?.confirmed&&lanSession.game===game&&Date.now()<lanSession.expires),sessionMode:lanSession?.game===game?lanSession.mode:'solo',aiProfile:storedProfile(),profileEnabled:store.profileEnabled===true,trainingPresets:training.presets,trainingDefaults:training.defaults,appVersion:app.getVersion()}}
+async function status(){const adapters=await lanOptions();const mapInventory=await mapCatalog.installedMaps(game,steam);const mapInfo=Object.fromEntries(await Promise.all([...new Set([...mapCatalog.catalog.keys(),...mapInventory.ids])].map(async id=>[id,{...mapCatalog.mapInfo(id),capacity:await mapCatalog.mapCapacity(game,id,mapInventory.workshop[id]||null)}])));return {siegeKeys:keys.describe(store.siegeKeys),siegeSession:{fenix:!!dedicated?.setup?.fenix,lastFenix:!dedicated&&/\n(?:solo|lan|internet) \/ fenix \/ /.test(lastReport),report:!!lastReport,solo:!!dedicated?.setup?.solo,active:!!dedicated,joined:!!dedicated?.joined,ready:!!dedicated?.ready,message:siegeMessage,log:!!lastSiegeLog},mapInventory,mapInfo,game,installed:current()?.tag||'',latest:latest?.tag||'',notes:latest?.notes||'',packCheckError,lanAddresses:adapters.local,radmin:adapters.vpn,activeVpn:lanSession?.vpn||'',lanReady:Boolean(lanSession?.confirmed&&lanSession.game===game&&Date.now()<lanSession.expires),sessionMode:lanSession?.game===game?lanSession.mode:'solo',aiProfile:storedProfile(),profileEnabled:store.profileEnabled===true,trainingPresets:training.presets,trainingDefaults:training.defaults,appVersion:app.getVersion()}}
 let guarded=false;
 async function ordinary(){
  if(!game||!steam)throw Error('Выбери папку CS2 и проверь Steam');
@@ -317,7 +328,7 @@ async function freePort(network){
  catch{throw Error('Порт UDP 27016 занят. Закрой предыдущий сервер.')}
  finally{try{socket.close()}catch{}}
 }
-async function quickSiege(role,network,options=null){
+async function quickSiege(role,network,options=null,adapter=null){
  let selection=null;
  if(role==='fenix'){
   if(!game||!options||network==='local')throw Error('Выбери карту и режим тренировки.');
@@ -335,10 +346,16 @@ async function quickSiege(role,network,options=null){
  }
  if(!game||!steam)throw Error('Проверь Steam и путь к CS2.');
  await assertClosed();
- if(network==='lan'&&!lanAddresses().length)throw Error('Локальный IPv4 не найден.');
+ let vpn='';
+ if(network==='lan'){
+  const choices=await lanOptions();
+  vpn=adapter??choices.vpn[0]??'';
+  if(typeof vpn!=='string'||(vpn&&!choices.vpn.includes(vpn)))throw Error('Адаптер Radmin VPN недоступен. Проверь подключение и повтори запуск.');
+  if(!vpn&&!choices.local.length)throw Error('Подключись к сети Radmin VPN или к локальной сети.');
+ }
  const shared=network==='internet'||network==='lan';
  if(shared){
-  const r=await dialog.showMessageBox(win,{type:'warning',message:selection?'Открыть тренировку FENIX со стройкой для друзей?':'Открыть частную «Осаду» для друзей?',detail:'Только доверенные игроки. Пароль создаётся автоматически. Без VAC, sv_cheats 1. Для интернета потребуется доступный UDP 27016. Настройки сети не меняются.',buttons:['Запустить','Отмена'],defaultId:1,cancelId:1});
+  const r=await dialog.showMessageBox(win,{type:'warning',message:selection?'Открыть тренировку FENIX со стройкой для друзей?':'Открыть частную «Осаду» для друзей?',detail:vpn?'Radmin VPN · '+vpn+' · UDP 27016. Друзья должны быть в той же сети Radmin VPN. Пароль создаётся автоматически. Без VAC, sv_cheats 1.':'Только доверенные игроки. Пароль создаётся автоматически. Без VAC, sv_cheats 1. Для интернета потребуется доступный UDP 27016. Настройки сети не меняются.',buttons:['Запустить','Отмена'],defaultId:1,cancelId:1});
   if(r.response!==0)return;
  }
  await startSteam();await assertClosed();if(network!=='solo')await freePort(network);
@@ -350,7 +367,8 @@ async function quickSiege(role,network,options=null){
   if(current())await pack.setMetaMod(game,false);
   if(await pack.metamodStatus(game)!=='inactive')throw Error('Проверь исходный gameinfo.gi. Для запуска нужна обычная CS2 с отключённым MetaMod.');
   const assertIdle=async()=>{if(await clientPresent(-1)!==false)throw Error('Закрой CS2 перед запуском.')};
-  setup=await siegeServer.prepare(game,resources,network,pass,layout,progress,assertIdle,selection);
+  if(vpn&&!(await lanOptions()).vpn.includes(vpn))throw Error('Пропало подключение к Radmin VPN.');
+  setup=await siegeServer.prepare(game,resources,network,pass,layout,progress,assertIdle,selection,vpn);
   const catalog=require('./siege-catalog.cjs').startCatalog(setup,require('electron'),siegeNotice);
   const unmount=setup.clean;
   setup.clean=async()=>{try{await catalog.stop()}finally{await unmount()}};
@@ -359,7 +377,7 @@ async function quickSiege(role,network,options=null){
   setup.diag.code('prepared');setup.diag.code('core_checked');setup.diag.code('models_'+setup.modelMode);
   await recordLaunch(setup.diag);
   await assertIdle();
-  if(shared)lanSession={confirmed:false,game,password:pass,mode:network,port:siegeServer.port,expires:Date.now()+12*3600*1000};
+  if(shared)lanSession={confirmed:false,game,vpn,password:pass,mode:network,port:siegeServer.port,expires:Date.now()+12*3600*1000};
   dedicated=await startSession({
    setup,role,hasClient:clientPresent,
    launchServer:require('./siege-host.cjs').launchHost,
@@ -402,7 +420,7 @@ else app.whenReady().then(async()=>{
   return store.siegeKeys;
  }));
  bind('siege-join',(address,password)=>exclusive(()=>joinServer(address,password)));
- bind('quick-siege',(role,mode,options)=>exclusive(()=>quickSiege(role,mode,options)));
+ bind('quick-siege',(role,mode,options,adapter)=>exclusive(()=>quickSiege(role,mode,options,adapter)));
  bind('siege-stop',()=>exclusive(async()=>{if(dedicated?.setup.solo)throw Error('Для завершения соло закрой CS2.');if(dedicated){await dedicated.stop();await dedicated.finished;}}));
  bind('siege-log',async()=>{if(lastSiegeLog)await shell.openPath(lastSiegeLog)});
  bind('siege-report',async()=>{

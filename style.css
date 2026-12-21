@@ -157,3 +157,11 @@ article{background:linear-gradient(150deg,#34313aaf,#24242bd9);border-color:#fff
 #quickFenix{background:#562c31;border-color:#c25b61;color:#fff4ed}
 #quickFenix:not(:disabled):hover{background:#873a40}
 @media(max-width:840px){.siege-actions{grid-template-columns:1fr 1fr}}
+
+#fenixAdapterBox:not([hidden]){display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+#fenixAdapter{width:auto;max-width:100%;padding:7px 10px;font-size:13px;font-weight:600}
+#fenixTools{align-items:center}
+#fenixTools #fenixInvite{font-weight:650;color:#fff4ed;background:#a73741;border:1px solid #d45c64}
+#fenixTools #fenixInvite:disabled{background:#ffffff09;color:#d4c7c9;border-color:#ffffff30;opacity:1}
+#inviteState{font-size:12px;color:#e3d3cc;line-height:1.35;flex:1 1 175px}
+#inviteState.ready{color:#a7e1bc}
