@@ -51,6 +51,7 @@ function fenixControls(){
  $('fenixAdapterBox').hidden=mode!=='lan'||!shared||!(lastStatus.radmin?.length||lastStatus.activeVpn||lastStatus.lanAddresses?.length||lastStatus.activeLan);
  $('fenixTools').hidden=!shared&&!q.fenix&&!q.lastFenix;
  $('fenixRetry').hidden=!q.fenix||!q.active;
+ $('fenixRetry').disabled=busy||!q.solo&&!q.ready;
  $('fenixRetry').textContent=q.joined?'Скопировать перезапуск FENIX':'Команда для консоли';
  const ready=!!(shared&&q.active&&q.fenix&&q.joined&&lastStatus.lanReady);
  $('fenixInvite').hidden=!shared;
@@ -61,7 +62,7 @@ function fenixControls(){
  $('fenixReport').hidden=!q.report;
  $('fenixPreset').disabled=!!q.active||busy;
  $('sessionMode').disabled=!!q.fenix||busy;
- $('fenixHint').textContent=q.active&&q.fenix?(quickError||q.message):($('fenixPreset').checked?'Шаблон FENIX':'Твой fenix_kokk.cfg или встроенный FENIX')+' · F6 меню · '+(key?key+' / ':'')+'!build покупки до конца раунда · '+(lastStatus.siegeKeys?.current?.ghost?lastStatus.siegeKeys.current.ghost+' / ':'')+'!ghost полёт на 10 с.'+($('sessionMode').value==='solo'?'':' Для друзей используются стандартные модели и порт 27016.');
+ $('fenixHint').textContent=q.active&&q.fenix?(quickError||q.message):($('fenixPreset').checked?'Шаблон FENIX':'Твой fenix_kokk.cfg или встроенный FENIX')+' · F6 меню · '+(key?key+' / ':'')+'!build покупки до конца раунда · '+(lastStatus.siegeKeys?.current?.ghost?lastStatus.siegeKeys.current.ghost+' / ':'')+'!ghost полёт на 10 с.'+($('sessionMode').value==='solo'?'':' Порт 27016.'+($('sessionMode').value==='lan'?' Отдельный сервер · выбор моделей при запуске.':''));
 }
 function updateMap(){
  const siege=siegeSelected();
@@ -235,7 +236,7 @@ function renderQuick(s){
  for(const b of document.querySelectorAll('[data-role]'))b.disabled=busy||!s.game||(q.active&&!q.joined);
  $('quickMode').disabled=busy||q.active;editKeys(s);
  $('quickCopy').hidden=q.solo?!!q.joined:!q.ready;
- $('quickCopy').textContent=q.solo?'Команда для консоли':'Копировать вход';
+ $('quickCopy').textContent=q.fenix&&q.joined?'Перезапуск FENIX':q.solo?'Команда для консоли':'Копировать вход';
  $('quickReport').hidden=!q.report;
  $('quickInvite').hidden=!q.active||!s.lanReady;
  $('quickLog').hidden=!q.log;
@@ -251,7 +252,7 @@ $('quickFenix').onclick=()=>run(async()=>{
  quickError='';quickBusy=true;
  const mode=$('quickMode').value;
  const network=mode==='local'?'solo':mode;
- $('quickStatus').textContent='FENIX · открываю Dust II в клиенте CS2…';
+ $('quickStatus').textContent='FENIX · открываю Dust II…';
  try{return await startFenix(network,{map:'de_dust2',settings:$('fenixPreset').checked?readTraining():null})}
  catch(e){quickError=e.message;throw e}
  finally{quickBusy=false}
@@ -263,13 +264,19 @@ for(const button of document.querySelectorAll('[data-role]'))button.onclick=()=>
  catch(e){quickError=e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/,'');throw e}
  finally{quickBusy=false}
 });
+let joinModels=false;
+function setJoinModels(enabled){joinModels=enabled;$('joinModels').hidden=!enabled}
+$('joinAddress').addEventListener('input',()=>setJoinModels(false));
 $('joinAddress').addEventListener('paste',event=>{
  const text=event.clipboardData?.getData('text/plain')?.trim()||'';
  if(!/^password\b/i.test(text)&&!text.includes(';'))return;
  event.preventDefault();
- const match=/^password ([a-f0-9]{32}); connect ((?:\d{1,3}\.){3}\d{1,3}:\d{1,5})$/.exec(text);
+ setJoinModels(false);
+ const custom=text.startsWith('echo KOKK_0413; ');
+ const match=/^password ([a-f0-9]{32}); connect ((?:\d{1,3}\.){3}\d{1,3}:\d{1,5})$/.exec(custom?text.slice('echo KOKK_0413; '.length):text);
  $('joinPassword').value='';$('joinAddress').value='';
  if(!match){$('quickStatus').textContent='Скопируй приглашение заново через «Вход для друга».';return}
+ setJoinModels(custom);
  $('joinAddress').value=match[2];$('joinPassword').value=match[1];
  $('joinSubmit').focus();
 });
@@ -278,7 +285,7 @@ $('joinSubmit').onclick=()=>run(async()=>{
  $('quickStatus').textContent='Подключаюсь через Steam…';
  try{
   $('joinResult').hidden=true;
-  const request=window.kokk.joinServer($('joinAddress').value,$('joinPassword').value,...($('joinRecord').checked?[true]:[]));
+  const request=window.kokk.joinServer($('joinAddress').value,$('joinPassword').value,...(joinModels?[$('joinRecord').checked,true]:$('joinRecord').checked?[true]:[]));
   $('joinPassword').value='';
   const result=await request;quickError=result.message;return result;
  }catch(e){quickError=e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/,'');throw e}

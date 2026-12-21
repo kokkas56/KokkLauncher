@@ -42,6 +42,13 @@ function render(original,p){
  const match=text.match(tail);
  if(!match||match.index+match[0].length!==text.length)throw Error('Неподдерживаемая версия fenix_kokk.cfg. Нужен FENIX с исходным стартовым блоком Kokk.');
  const list=commands(p);
+ // Some F6 editions have ten-hostage aliases. Keep their live menu but
+ // apply the exact four-hostage setting requested by the launcher.
+ for(const mode of ['safe','dmg']){
+  const name='fenix_hstg_4_'+mode,at=list.indexOf(name);
+  if(at>=0&&!text.includes('alias '+name+' ')&&text.includes('alias fenix_hstg_10_'+mode+' '))
+   list.splice(at,1,'mp_hostages_max 4','mp_hostages_takedamage '+Number(mode==='dmg'));
+ }
  const aliases=list.filter(x=>x.startsWith('fenix_'));
  for(const a of aliases)if(!new RegExp('^alias[ \\t]+'+a+'[ \\t]','m').test(text))throw Error('В сборке нет команды '+a);
  return text.slice(0,match.index)+'// KokkLauncher: generated for this launch only.\n'+list.join('\n')+'\n';

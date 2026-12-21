@@ -36,7 +36,7 @@ async function copyLanInvite(address){
  if(lanSession.mode==='internet'&&!address)throw Error('Укажи внешний IPv4-адрес хоста.');
  const r=await exec('tasklist.exe',['/FI','IMAGENAME eq cs2.exe','/FO','CSV','/NH'],{windowsHide:true});
  if(!/"cs2\.exe"/i.test(r.stdout)){lanSession=null;throw Error('CS2 не запущена.');}
- const invite=sessions.invite(address,lanSession.password,lanSession.port||LAN_PORT);
+ const invite=(lanSession.custom?'echo KOKK_0413; ':'')+sessions.invite(address,lanSession.password,lanSession.port||LAN_PORT);
  clipboard.writeText(invite);if(lanSession.port)lastSiegeCopy=invite;
  return {message:'Команда подключения скопирована. Отправь её только приглашённым друзьям.'};
 }
@@ -313,7 +313,23 @@ async function visitingCS2(){
  const r=await exec('tasklist.exe',['/FI','IMAGENAME eq cs2.exe','/FO','CSV','/NH'],{windowsHide:true,timeout:4000});
  return /"cs2\.exe"/i.test(r.stdout);
 }
-async function joinServer(address,password,record=false){
+function watchGuestModels(park){
+ const started=Date.now();
+ let seen=false,busy=false,closed=0;
+ const timer=setInterval(async()=>{
+  if(busy)return;
+  busy=true;
+  try{
+   if(await visitingCS2()){seen=true;closed=0}
+   else if(seen&&++closed>=2||!seen&&Date.now()-started>180000){
+    clearInterval(timer);
+    try{await park()}finally{guarded=false}
+   }
+  }catch{}finally{busy=false}
+ },3000);
+ timer.unref();
+}
+async function joinServer(address,password,record=false,custom=false){
  const layout=keys.read(store.siegeKeys);
  const guest=require('./guest-catalog.cjs');
  const settings=guest.setupVisit(address,password,layout.build,siegeServer.visit(address,password,layout));
@@ -328,9 +344,27 @@ async function joinServer(address,password,record=false){
  const name='kokk_visit_'+crypto.randomBytes(16).toString('hex')+'.cfg',file=path.join(dir,name);
  const remove=async()=>{await fs.rm(file,{force:true});visits.delete(file)};
  const report=await require('./guest-report.cjs').guestReport(game,address,record===true,os.networkInterfaces(),app.getVersion());
- await fs.writeFile(file,report.prefix+cfg,{flag:'wx',mode:0o600});visits.add(file);
- try{await steamLaunch(['-applaunch','730','-insecure',...(report.prefix?['-condebug']:[]),'+exec',name]);visitReport=report}
- catch(e){await remove();throw e}
+ let park;
+ if(custom===true){
+  if(!/^(?:10\.|26\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(address)||!address.endsWith(':27016')||!/^[a-f0-9]{32}$/.test(password))throw Error('Проверь приглашение Kokk.');
+  guarded=true;
+ }
+ try{
+  if(custom===true){
+   park=await siegeServer.guestModels(game,progress);
+   if(await clientPresent(-1)!==false)throw Error('Закрой CS2 перед входом.');
+   settings.modelMode='custom';
+  }
+  await fs.writeFile(file,report.prefix+cfg,{flag:'wx',mode:0o600});visits.add(file);
+  await steamLaunch(['-applaunch','730','-insecure',...(report.prefix?['-condebug']:[]),'+exec',name]);
+  visitReport=report;
+  if(park)watchGuestModels(park);
+ }catch(e){
+  guarded=false;
+  if(visits.has(file))await remove();
+  if(park)await park().catch(()=>{});
+  throw e;
+ }
  if(settings.host)try{guestCatalog=guest.startGuestCatalog(settings,require('electron'),progress,visitingCS2)}
  catch{progress('Для стройки доступна команда !buildtext.')}
  setTimeout(()=>remove().catch(()=>progress('Не удалось удалить временный файл '+name)),120000).unref();
@@ -369,9 +403,11 @@ async function quickSiege(role,network,options=null,adapter=null){
   if(!vpn&&!choices.local.length)throw Error('Подключись к сети Radmin VPN или к локальной сети.');
  }
  const shared=network==='internet'||network==='lan';
+ let useKit=false;
  if(shared){
-  const r=await dialog.showMessageBox(win,{type:'warning',message:selection?'Открыть тренировку FENIX со стройкой для друзей?':'Открыть частную «Осаду» для друзей?',detail:localIp?'Локальная сеть · '+localIp+' · UDP 27016. Используйте одну частную сеть. Пароль создаётся автоматически. Без VAC, sv_cheats 1.':vpn?'Radmin VPN · '+vpn+' · UDP 27016. Друзья должны быть в той же сети Radmin VPN. Пароль создаётся автоматически. Без VAC, sv_cheats 1.':'Только доверенные игроки. Пароль создаётся автоматически. Без VAC, sv_cheats 1. Для интернета потребуется доступный UDP 27016. Настройки сети не меняются.',buttons:['Запустить','Отмена'],defaultId:1,cancelId:1});
-  if(r.response!==0)return;
+  const r=await dialog.showMessageBox(win,{type:'warning',message:selection?(network==='lan'?'Запустить отдельный сервер FENIX?':'Открыть тренировку FENIX со стройкой для друзей?'):'Открыть частную «Осаду» для друзей?',detail:(network==='lan'?'Для моделей Kokk обновите лаунчер у всех игроков. При первом входе модели собираются на каждом ПК. Если не хватает инструментов CS2, выберите стандартные модели.\n\n':'')+(localIp?'Локальная сеть · '+localIp+' · UDP 27016. Используйте одну частную сеть. Пароль создаётся автоматически. Без VAC, sv_cheats 1.':vpn?'Radmin VPN · '+vpn+' · UDP 27016. Друзья должны быть в той же сети Radmin VPN. Пароль создаётся автоматически. Без VAC, sv_cheats 1.':'Только доверенные игроки. Пароль создаётся автоматически. Без VAC, sv_cheats 1. Для интернета потребуется доступный UDP 27016. Настройки сети не меняются.'),buttons:network==='lan'?['Модели Kokk','Стандартные модели','Отмена']:['Запустить','Отмена'],defaultId:network==='lan'?2:1,cancelId:network==='lan'?2:1});
+  if(r.response!==0&&!(network==='lan'&&r.response===1))return;
+  useKit=network==='lan'&&r.response===0;
  }
  await startSteam();await assertClosed();if(network!=='solo')await freePort(network);
  const pass=sessions.password();
@@ -384,17 +420,17 @@ async function quickSiege(role,network,options=null,adapter=null){
   const assertIdle=async()=>{if(await clientPresent(-1)!==false)throw Error('Закрой CS2 перед запуском.')};
   if(vpn&&!(await lanOptions()).vpn.includes(vpn))throw Error('Пропало подключение к Radmin VPN.');
   if(localIp&&!lanAddresses().includes(localIp))throw Error('Выбранная сеть недоступна.');
-  setup=await siegeServer.prepare(game,resources,network,pass,layout,progress,assertIdle,selection,vpn,localIp);
+  setup=await siegeServer.prepare(game,resources,network,pass,layout,progress,assertIdle,selection,vpn,localIp,useKit);
   await stopGuest();
   const catalog=require('./siege-catalog.cjs').startCatalog(setup,require('electron'),siegeNotice);
   const unmount=setup.clean;
   setup.clean=async()=>{try{await catalog.stop()}finally{await unmount()}};
   lastSiegeLog=setup.dir;
   setup.diag=await require('./siege-diagnostics.cjs').diagnostic({game,network,role,map:selection?.map,version:app.getVersion(),log:setup.log});
-  setup.diag.code('prepared');if(vpn||localIp)setup.diag.code(vpn?'radmin_selected':'lan_selected');setup.diag.code('core_checked');setup.diag.code('models_'+setup.modelMode);
+  setup.diag.code('prepared');if(setup.fenix&&!setup.solo)setup.diag.code('fenix_dedicated');if(vpn||localIp)setup.diag.code(vpn?'radmin_selected':'lan_selected');setup.diag.code('core_checked');setup.diag.code('models_'+setup.modelMode);
   await recordLaunch(setup.diag);
   await assertIdle();
-  if(shared)lanSession={confirmed:false,game,vpn,localIp,password:pass,mode:network,port:siegeServer.port,expires:Date.now()+12*3600*1000};
+  if(shared)lanSession={confirmed:false,game,vpn,localIp,custom:setup.modelMode==='custom',password:pass,mode:network,port:siegeServer.port,expires:Date.now()+12*3600*1000};
   dedicated=await startSession({
    setup,role,hasClient:clientPresent,
    launchServer:require('./siege-host.cjs').launchHost,
@@ -410,7 +446,7 @@ async function quickSiege(role,network,options=null,adapter=null){
     guarded=false;dedicated=null;lanSession=null;siegeNotice(message);
    }
   });
-  siegeNotice(selection?'Открываю тренировку FENIX · '+selection.map+'…':setup.solo?'Открываю Dust II в CS2…':'Запускаю сервер Dust II…');
+  siegeNotice(selection?(setup.solo?'Открываю тренировку FENIX · ':'Запускаю отдельный сервер FENIX · ')+selection.map+'…':setup.solo?'Открываю Dust II в CS2…':'Запускаю сервер Dust II…');
  }catch(e){
   if(setup?.diag){setup.diag.code('launch_error');await setup.diag.collect();await recordLaunch(setup.diag)}
   await setup?.clean().catch(()=>{});
@@ -436,7 +472,7 @@ else app.whenReady().then(async()=>{
   try{await save()}catch(error){store.siegeKeys=previous;throw error}
   return store.siegeKeys;
  }));
- bind('siege-join',(address,password,record)=>exclusive(()=>joinServer(address,password,record)));
+ bind('siege-join',(address,password,record,custom)=>exclusive(()=>joinServer(address,password,record,custom)));
  bind('guest-report',async()=>{
   if(!visitReport)throw Error('Сначала подключись через «Войти на сервер».');
   const result=await visitReport.collect();
@@ -453,7 +489,7 @@ else app.whenReady().then(async()=>{
   return {message:'Отчёт скопирован. Его можно вставить в чат.'};
  });
  bind('siege-connect',async()=>{
-  if(dedicated?.setup.solo){
+  if((dedicated?.joined&&dedicated.setup.fenix)||dedicated?.setup.solo){
    if(dedicated.joined&&dedicated.setup.fenix){
     clipboard.writeText(dedicated.setup.reload);
     dedicated.setup.diag?.code('reload_copied');

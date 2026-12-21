@@ -96,7 +96,7 @@ async function startSession({setup,role,launchServer,launchClient,hasClient,noti
  setup.diag?.code('server');
  const cursor={at:0,partial:''};
  const session={stopping:false,ready:false,joined:false,role,setup,child};
- let connected=false,lastPing=now(),since=now(),lastCheck=now(),lastLocal=0,stopped=false,seen=false,missing=0;
+ let attempts=0,nextRequest=0,connected=false,lastPing=now(),since=now(),lastCheck=now(),lastLocal=0,stopped=false,seen=false,missing=0;
  let nextView=since+2500,nextProbe=since+2500;
  const closed=new Promise(resolve=>child.once('exit',code=>{
   stopped=true;
@@ -121,6 +121,8 @@ async function startSession({setup,role,launchServer,launchClient,hasClient,noti
     for(const line of await readLog(setup.log,cursor)){
      if(stopped||session.stopping)break;
      setup.diag?.line(line);
+     if(setup.fenix&&/^\S+ FENIX420 failed /.test(line))throw Error('Сервер отклонил конфиг FENIX. Проверь fenix_kokk.cfg и отчёт.');
+     if(setup.fenix&&/^\S+ FENIX411 map_end/.test(line)){session.joined=false;attempts=nextRequest=0;lastPing=now()}
      const status=heartbeat(line,setup.selection);
      if(!status){
       const report=line.match(/^\S+ HOST40 (?!phase=)(.+)/);
@@ -129,11 +131,11 @@ async function startSession({setup,role,launchServer,launchClient,hasClient,noti
      }
      lastPing=now();
      if(!session.ready){
-      if(role!=='build'&&!status.nav){if(now()-since>90000)throw Error('BotNav не загружен. Проверь журнал сервера.');continue}
+      if(role!=='build'&&!setup.fenix&&!status.nav){if(now()-since>90000)throw Error('BotNav не загружен. Проверь журнал сервера.');continue}
       await setup.diag?.collect();await setup.ready();setup.diag?.restored();
       if(stopped||session.stopping)break;
       session.ready=true;
-      notify('Dust II готова. Запускаю CS2 через Steam…');
+      notify((setup.selection?.map||'Dust II')+' готова. Запускаю CS2 через Steam…');
       await fs.writeFile(setup.joinFile,setup.join,{flag:'wx'});
       if(stopped||session.stopping)break;
       await launchClient(setup.clientArgs);setup.diag?.code('client_start');
@@ -141,7 +143,16 @@ async function startSession({setup,role,launchServer,launchClient,hasClient,noti
      }
      if(status.local){
       lastLocal=now();
-      if(!session.joined){
+      if(setup.fenix){
+       if(!connected){await fs.rm(setup.joinFile,{force:true});connected=true}
+       if(status.phase==='fenix'){
+        if(!session.joined){session.joined=true;attempts=0;notify('FENIX · '+setup.selection.map+' · отдельный сервер · F6 меню хоста · !build стройка · !ghost полёт')}
+       }else if(status.phase==='waiting'&&now()>=nextRequest){
+        if(attempts>=3)throw Error('Сервер не подтвердил FENIX. Скопируй отчёт.');
+        attempts++;nextRequest=now()+8000;session.joined=false;
+        await setup.command('fenix');setup.diag?.code('request');notify('Хост вошёл. Применяю настройки FENIX…');
+       }
+      }else if(!session.joined){
        await fs.rm(setup.joinFile,{force:true});
        if(!connected||status.phase==='waiting')await setup.command(session.role);
        setup.diag?.code('request');connected=session.joined=true;
@@ -152,7 +163,7 @@ async function startSession({setup,role,launchServer,launchClient,hasClient,noti
      }
     }
     if(stopped||session.stopping)break;
-    if(!session.ready&&setup.diag&&now()>=nextView&&now()-since<90000){
+    if(!session.ready&&setup.diag&&now()>=nextView&&now()-since<(setup.selection?.workshopId?240000:90000)){
      const dt=Math.floor((now()-since)/1000);
      if(now()>=nextProbe){
       nextProbe=now()+15000;
@@ -161,10 +172,10 @@ async function startSession({setup,role,launchServer,launchClient,hasClient,noti
      if(stopped||session.stopping)break;
      await setup.diag.collect();
      if(stopped||session.stopping)break;
-     notify(setup.diag.stage()+' · '+dt+' из 90 с');
+     notify(setup.diag.stage()+' · '+dt+' из '+(setup.selection?.workshopId?240:90)+' с');
      nextView=now()+4000;
     }
-    if(!session.ready&&now()-since>=90000){
+    if(!session.ready&&now()-since>=(setup.selection?.workshopId?240000:90000)){
      setup.diag?.code('server_timeout');
      throw Error('Сервер не подтвердил готовность. Открой журнал «Осады».');
     }
@@ -172,7 +183,7 @@ async function startSession({setup,role,launchServer,launchClient,hasClient,noti
     if(session.ready&&now()-lastCheck>=3000){
      lastCheck=now();
      const running=await hasClient(child.pid);
-     if(running===true){if(!seen){setup.diag?.code('cs2');if(!session.joined)notify('Сервер готов. Клиент CS2 запущен. Жду входа на Dust II…')}seen=true;missing=0}
+     if(running===true){if(!seen){setup.diag?.code('cs2');if(!session.joined)notify('Сервер готов. Клиент CS2 запущен. Жду входа на '+(setup.selection?.map||'Dust II')+'…')}seen=true;missing=0}
      if(seen&&running===false&&++missing>=2){outcome='CS2 закрыта. Сервер остановлен.';break}
      if(!connected&&now()-since>30000&&!session.hinted){
       session.hinted=true;notify('Если CS2 осталась в меню, нажми «Копировать вход» и вставь в консоль игры.');

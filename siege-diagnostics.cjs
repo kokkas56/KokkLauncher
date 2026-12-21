@@ -138,6 +138,10 @@ async function diagnostic({game,network,role,version,log,map="de_dust2"}){
    code(mode[1]==='True'?'sv_lan_1':'sv_lan_0');
   }
   if(role==='fenix'){
+   const applied=/^\S+ FENIX420 applied menu=([01]) ignored=(\d+)$/.exec(s);
+   if(applied){code('server_rules');code(applied[1]==='1'?'server_menu':'no_menu');if(+applied[2])code('rules_skipped')}
+   if(/^\S+ FENIX420 failed /.test(s))code('rules_failed');
+   if(/^\S+ FENIX420 menu$/.test(s))code('menu_used');
    const event=/^\S+ FENIX411 (connect|local_full|peer_full|identity_unknown|map_end)\s*$/.exec(s);
    if(event)code('host_'+event[1]);
    const drop=/^\S+ FENIX411 drop (local|peer|unknown) (\d{1,3}) ([01])\s*$/.exec(s);
@@ -188,9 +192,11 @@ async function diagnostic({game,network,role,version,log,map="de_dust2"}){
   const has=k=>flags.has(k);
   if(role==='fenix'&&has('accepted')&&peerIssue)return 'Стройка подтверждена. Гость не вошёл. '+require('./guest-report.cjs').messages[peerIssue];
   if(role==='fenix'&&has('accepted')){
+   if(has('server_rules'))return 'Стройка подтверждена. Сервер обработал FENIX.'+(has('rules_skipped')?' Часть команд пропущена.':'')+(has('server_menu')?' Меню хоста на F6.':' В CFG нет меню F6.');
    if(has('fenix_unknown'))return 'Стройка подтверждена. CS2 не распознала fenix_menu. Перезапусти FENIX.';
    return has('f6_bind')?'Стройка подтверждена. Выполнена строка привязки F6.':has('fenix_end')?'Стройка подтверждена. Конфиг выполнен, проверь F6.':'Стройка подтверждена. Нет отметки о завершении конфига FENIX.';
   }
+  if(has('rules_failed'))return 'Ошибка обработки настроек FENIX на сервере.';
   if(has('accepted')||has('build'))return 'Режим подтверждён.';
   if(role==='fenix'){
    if(has('password_error'))return 'CS2 отклонила пароль тренировки. Повтори вход командой хоста.';
@@ -246,7 +252,7 @@ async function diagnostic({game,network,role,version,log,map="de_dust2"}){
  }
  function report(){
   const summary=[...flags];
-  if(role==='fenix'&&!flags.has('console')&&flags.has('cs2'))summary.push('no_new_console');
+  if(role==='fenix'&&!flags.has('server_rules')&&!flags.has('console')&&flags.has('cs2'))summary.push('no_new_console');
   return ['KokkLauncher '+version+' | '+start,network+' / '+role+' / '+map+' · '+Math.max(0,Math.floor((Date.now()-Date.parse(start))/1000))+' с',message(),summary.join(' ')||'prepared'].join('\r\n');
  }
  async function collect(){

@@ -60,10 +60,10 @@ function transport(host,secret,opts={}){
   stop(){closed=true;clearInterval(timer);pending?.finish(false);pending=current=null;socket.close();}
  };
 }
-function startGuestCatalog({host,secret},electron,notice,running){
+function startGuestCatalog({host,secret,modelMode='shared'},electron,notice,running){
  const channel=transport(host,secret);
  let ui;
- try{ui=startCatalog({channel,modelMode:'shared',selection:{map:'В гостях'}},electron,notice)}
+ try{ui=startCatalog({channel,modelMode,selection:{map:'В гостях'}},electron,notice)}
  catch(e){channel.stop();throw e}
  const started=Date.now();
  let seen=false,misses=0,busy=false,closed=false;

@@ -17,3 +17,11 @@ test('planned humans reserve space in calculation only; weapon aliases and side 
  assert.throws(()=>t.validate({...p,ct:14,t:14,expectedCt:5,expectedT:0}),/32/);
  assert.throws(()=>t.validate({...p,weapons:'all;quit'}));
 });
+test('presets keep four hostages while preserving the ten-hostage F6 variant',()=>{
+ for(const mode of ['safe','dmg']){
+  const p={...settings,hostages:'4_'+mode};
+  const text=t.render(fixture(p).replace('fenix_hstg_4_','fenix_hstg_10_'),p);
+  assert.match(text,/alias fenix_hstg_10_/);
+  assert.ok(text.includes('mp_hostages_max 4\nmp_hostages_takedamage '+Number(mode==='dmg')));
+ }
+});

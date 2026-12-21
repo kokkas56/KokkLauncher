@@ -348,3 +348,41 @@ test('fort routing and ghost report codes contain no names or positions',async t
  diag.line('time spirit end clear');diag.line('time spirit end embedded');
  assert.match(diag.report(),/fort_detour fort_breach ghost_clear ghost_in_wall/);assert.doesNotMatch(diag.report(),/slot=|id=32/);
 });
+test('FENIX dedicated keeps rules off the client and the password off argv, binds only the selected host',async t=>{
+ const {game}=await fixture(t),cfg=path.join(game,'cfg','fenix_kokk.cfg');
+ const content='alias fenix_menu "echo menu"\nmp_roundtime 10\n';
+ await fs.writeFile(cfg,content);
+ const launch=(network,ip,selection)=>require('../siege-server.cjs').dedicatedFenix(game,'',network,pass,keys.defaults,'h.cfg','j.cfg',selection,ip);
+ const r=await launch('internet','26.2.3.4',{map:'de_mirage'});
+ assert.equal(r.solo,false);assert.equal(r.fenix,true);
+ assert.match(r.args.join(' '),/-dedicated -ip 26\.2\.3\.4 -port 27016 .*\+map de_mirage/);
+ assert.equal(r.rules,content);assert.match(r.config,/sv_lan 0/);
+ assert.match(r.join,/bind F6 fenix_menu/);assert.match(r.join,/alias 9 "css_kokk_f6 9"/);
+ assert.match(r.join,/connect 26\.2\.3\.4:27016/);assert.doesNotMatch(r.join,/mp_roundtime|sv_cheats/);
+ assert.doesNotMatch(r.args.concat(r.clientArgs).join(' '),/ccccccc|fenix_kokk|exec_async/);
+ const local=await launch('lan','',{map:'de_dust2_night',workshopId:'3447707473'});
+ assert.match(local.args.join(' '),/\+host_workshop_map 3447707473/);assert.match(local.config,/sv_lan 1/);
+ assert.match(local.join,/connect 127\.0\.0\.1:27016/);
+ assert.equal(await fs.readFile(cfg,'utf8'),content);
+});
+test('dedicated Fenix accepts only confirmed server rules after local join and cleans up on stop',async t=>{
+ const {game}=await fixture(t),log=path.join(game,'test.log'),events=[];
+ const child=new EventEmitter();child.pid=77;child.kill=()=>child.emit('exit',0);
+ const diag=await diagnostic({game,network:'lan',role:'fenix',version:'test',log});diag.restored();
+ const setup={fenix:true,solo:false,selection:{map:'de_mirage'},log,joinFile:path.join(game,'cfg','join.cfg'),join:'test',diag,
+  ready:async()=>events.push('ready'),command:async r=>{events.push(r);if(r==='exit')child.emit('exit',0)},clean:async()=>events.push('clean')};
+ const here=ping(1).replace('de_dust2','de_mirage').replace('nav=1','nav=0');
+ await fs.writeFile(log,ping(0));
+ let tick=0,s;
+ s=await startSession({setup,role:'fenix',launchServer(){queueMicrotask(()=>child.emit('spawn'));return child},
+ launchClient:async()=>events.push('client'),notify(){},done(){},hasClient:async()=>true,now:()=>tick*1000,
+ delay:async()=>{
+  if(++tick===1){assert.deepEqual(events,[]);await fs.appendFile(log,here.replace('players=1 local=1','players=0 local=0'))}
+  if(tick===2){assert.deepEqual(events,['ready','client']);await fs.appendFile(log,here)}
+  if(tick===3){assert.equal(s.joined,false);await fs.appendFile(log,'time FENIX420 applied menu=1 ignored=0\n'+here.replace('phase=waiting','phase=fenix'))}
+  if(tick===4){assert.ok(s.joined);await s.stop()}
+  if(tick>4)throw Error('timeout');
+ }});
+ await s.finished;assert.deepEqual(events,['ready','client','fenix','exit','clean']);assert.equal(tick,4);
+ assert.match(diag.report(),/server_rules server_menu/);assert.match(diag.report(),/подтверждена/);
+});
