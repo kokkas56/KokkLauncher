@@ -65,7 +65,7 @@ async function startSolo({setup,role,launchClient,hasClient,notify,done,delay,no
  session.finished=monitor();
  return session;
 }
-async function startSession({setup,role,launchServer,launchClient,hasClient,notify,done,delay=sleep,now=Date.now}){
+async function startSession({setup,role,launchServer,launchClient,hasClient,notify,done,delay=sleep,now=Date.now,inspect=require('./siege-host.cjs').inspectHost}){
  if(setup.solo)return startSolo({setup,role,launchClient,hasClient,notify,done,delay,now});
  const child=launchServer(setup);
  await new Promise((ok,fail)=>{child.once('spawn',ok);child.once('error',fail)});
@@ -73,6 +73,7 @@ async function startSession({setup,role,launchServer,launchClient,hasClient,noti
  const cursor={at:0,partial:''};
  const session={stopping:false,ready:false,joined:false,role,setup,child};
  let connected=false,lastPing=now(),since=now(),lastCheck=now(),lastLocal=0,stopped=false,seen=false,missing=0;
+ let nextView=since+2500,nextProbe=since+2500;
  const closed=new Promise(resolve=>child.once('exit',code=>{
   stopped=true;
   if(!session.stopping)setup.diag?.code(Number.isInteger(code)?'server_exit_'+code:'server_interrupted');
@@ -82,7 +83,7 @@ async function startSession({setup,role,launchServer,launchClient,hasClient,noti
   if(session.stopping||stopped)return;
   session.stopping=true;
   await setup.command('exit').catch(()=>{});
-  await Promise.race([closed,sleep(4000)]);
+  await Promise.race([closed,sleep(4000,undefined,{ref:false})]);
   if(!stopped)child.kill();
  };
  session.switch=async next=>{
@@ -106,9 +107,11 @@ async function startSession({setup,role,launchServer,launchClient,hasClient,noti
      if(!session.ready){
       if(role!=='build'&&!status.nav){if(now()-since>90000)throw Error('BotNav не загружен. Проверь журнал сервера.');continue}
       await setup.diag?.collect();await setup.ready();setup.diag?.restored();
+      if(stopped||session.stopping)break;
       session.ready=true;
       notify('Dust II готова. Запускаю CS2 через Steam…');
       await fs.writeFile(setup.joinFile,setup.join,{flag:'wx'});
+      if(stopped||session.stopping)break;
       await launchClient(setup.clientArgs);setup.diag?.code('client_start');
       since=now();
      }
@@ -124,7 +127,20 @@ async function startSession({setup,role,launchServer,launchClient,hasClient,noti
       session.joined=false;notify('Чтобы вернуться, нажми «Копировать вход».');
      }
     }
-    if(!session.ready&&now()-since>90000){
+    if(stopped||session.stopping)break;
+    if(!session.ready&&setup.diag&&now()>=nextView&&now()-since<90000){
+     const dt=Math.floor((now()-since)/1000);
+     if(now()>=nextProbe){
+      nextProbe=now()+15000;
+      await inspect(child,setup.diag);
+     }
+     if(stopped||session.stopping)break;
+     await setup.diag.collect();
+     if(stopped||session.stopping)break;
+     notify(setup.diag.stage()+' · '+dt+' из 90 с');
+     nextView=now()+4000;
+    }
+    if(!session.ready&&now()-since>=90000){
      setup.diag?.code('server_timeout');
      throw Error('Сервер не подтвердил готовность. Открой журнал «Осады».');
     }
@@ -144,7 +160,10 @@ async function startSession({setup,role,launchServer,launchClient,hasClient,noti
    if(stopped&&!session.stopping)outcome='Процесс сервера завершился. Проверь журнал «Осады».';
   }catch(e){outcome=e.message}
   finally{
-   if(!stopped)await session.stop();
+   if(!stopped){
+    if(session.stopping)setup.diag?.code('manual_stop');
+    await session.stop();
+   }
    await closed;
    await setup.diag?.collect();
    if(setup.diag&&!session.ready&&outcome!=='Сервер остановлен')outcome='Сервер остановлен. '+setup.diag.message()+' Нажми «Скопировать отчёт».';

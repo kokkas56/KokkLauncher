@@ -1,6 +1,6 @@
 {
   "name": "kokklauncher",
-  "version": "0.4.4",
+  "version": "0.4.5",
   "productName": "KokkLauncher",
   "description": "Kokk × FENIX private CS2 training launcher",
   "author": "Kokk",
@@ -8,7 +8,7 @@
   "main": "main.cjs",
   "scripts": {
     "start": "electron .",
-    "check": "node --check main.cjs && node --check preload.cjs && node --check renderer.cjs && node --check pack.cjs && node --check practice.cjs && node --check scripts/fetch-map-images.cjs && node --check map-catalog.cjs && node --check ai-profile.cjs && node --check telemetry.cjs && node --check private-session.cjs && node --check training-presets.cjs && node --check roster.cjs && node --check wheel-launch.cjs && node --check siege-launch.cjs && node --check siege-server.cjs && node --check siege-diagnostics.cjs && node --check siege-session.cjs && node --check scripts/prepare-resources.cjs && node --test tests/*.test.cjs",
+    "check": "node --check main.cjs && node --check preload.cjs && node --check renderer.cjs && node --check pack.cjs && node --check practice.cjs && node --check scripts/fetch-map-images.cjs && node --check map-catalog.cjs && node --check ai-profile.cjs && node --check telemetry.cjs && node --check private-session.cjs && node --check training-presets.cjs && node --check roster.cjs && node --check wheel-launch.cjs && node --check siege-launch.cjs && node --check siege-server.cjs && node --check siege-host.cjs && node --check siege-diagnostics.cjs && node --check siege-session.cjs && node --check scripts/prepare-resources.cjs && node --test tests/*.test.cjs",
     "dist": "npm run maps && electron-builder --win nsis --x64 --publish never",
     "maps": "node scripts/prepare-resources.cjs"
   },
@@ -52,6 +52,7 @@
       "fenix_f6_menu.cfg",
       "siege-server.cjs",
       "siege-session.cjs",
+      "siege-host.cjs",
       "siege-diagnostics.cjs",
       "server/KokkBridge.dll",
       "server/KokkBridge.deps.json",
@@ -88,7 +89,7 @@
       }
     ],
     "releaseInfo": {
-      "releaseNotes": "Осада · запуск карты до конфига, отдельный локальный сервер для соло и отчёт о запуске даже без журнала плагина."
+      "releaseNotes": "Осада · запуск отдельного сервера из папки CS2, этапы загрузки и отчёт при остановке до входа на карту."
     }
   }
 }

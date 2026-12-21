@@ -151,9 +151,10 @@ function parameters(network,pass,bind,host='kokk_host.cfg',join='kokk_join.cfg')
  validate('build',network,bind);
  const solo=network==='solo',local=network==='local';
  const connect=sessions.invite('127.0.0.1',pass,port);
- const config=solo?'echo KOKK_SOLO_CFG_044\r\nsv_lan 1\r\nsv_cheats 1\r\nmp_bot_ai_bt ""\r\n':['sv_password '+pass,'sv_lan '+(network==='internet'?0:1),'hostname "Kokk Siege | Private"','sv_hibernate_when_empty 0','sv_cheats 1','mp_bot_ai_bt ""','mp_autoteambalance 0','mp_limitteams 0','bot_quota 0','mp_warmuptime 3600'].join('\r\n')+'\r\n';
+ const config=solo?'echo KOKK_SOLO_CFG_044\r\nsv_lan 1\r\nsv_cheats 1\r\nmp_bot_ai_bt ""\r\n':['echo KOKK_HOST_CFG_045','sv_password '+pass,'sv_lan '+(network==='internet'?0:1),'hostname "Kokk Siege | Private"','sv_hibernate_when_empty 0','sv_cheats 1','mp_bot_ai_bt ""','mp_autoteambalance 0','mp_limitteams 0','bot_quota 0','mp_warmuptime 3600'].join('\r\n')+'\r\n';
  const mode=['-insecure','-maxplayers_override','32','+game_type','0','+game_mode','1'];
- const args=solo?[]:['-dedicated','-console',...(local?['-ip','127.0.0.1','+ip','127.0.0.1','+sv_lan','1']:[]),'-port',String(port),...mode,'+servercfgfile',host,'+exec',host,'+map','de_dust2'];
+ const args=solo?[]:['-dedicated','-port',String(port),...(local?['-condebug','-ip','127.0.0.1']:[]),...mode,
+  ...(local?['+ip','127.0.0.1','+sv_lan','1']:[]),'+sv_hibernate_when_empty','0','+servercfgfile',host,'+exec',host,'+map','de_dust2'];
  const clientArgs=solo?['-applaunch','730','-condebug','-ip','127.0.0.1',...mode,'+sv_lan','1','+sv_cheats','1','+map','de_dust2','+exec_async',host]:
   ['-applaunch','730','-insecure','+exec',join];
  return {solo,args,clientArgs,retry:solo?'map de_dust2; exec_async '+host:'',connect:solo?'':connect,config:config+(solo?keys.cfg(bind):''),join:solo?'':keys.cfg(bind)+connect.replace('; ','\r\n')+'\r\n'};

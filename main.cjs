@@ -351,7 +351,7 @@ async function quickSiege(role,network){
   if(shared)lanSession={confirmed:false,game,password:pass,mode:network,port:siegeServer.port,expires:Date.now()+12*3600*1000};
   dedicated=await startSession({
    setup,role,hasClient:clientPresent,
-   launchServer:s=>spawn(s.exe,s.args,{cwd:s.base,windowsHide:true,stdio:'ignore'}),
+   launchServer:require('./siege-host.cjs').launchHost,
    launchClient:steamLaunch,
    notify:message=>{
     if(lanSession)lanSession.confirmed=Boolean(dedicated?.joined);

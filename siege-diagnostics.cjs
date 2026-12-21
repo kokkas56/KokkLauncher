@@ -4,7 +4,12 @@ const pack=require('./pack.cjs');
 
 // Translate only known events. Do not copy console lines, account details or passwords.
 const checks=[
- ['cfg',/\bKOKK_SOLO_CFG_044\b/i],
+ ['cfg',/\bKOKK_(?:SOLO_CFG_044|HOST_CFG_045)\b/i],
+ ['steam_error',/failed to (?:init(?:ialize)?|load).{0,80}steam(?:works|api|client)|steamapi_init.{0,30}failed|unable to (?:find|load).{0,45}steamclient/i],
+ ['bind_error',/could(?:n.t| not) bind|unable to bind|failed to bind|address already in use|couldn.t allocate any server ip port/i],
+ ['gamedata_error',/(?:failed|unable|error).{0,100}gamedata|gamedata.{0,80}(?:failed|timed out|error)/i],
+ ['dotnet_error',/(?:failed|error|cannot|couldn.t|missing).{0,100}(?:hostfxr|coreclr|hostpolicy|.net runtime)|(?:hostfxr|coreclr).{0,80}(?:failed|not found|error)/i],
+ ['plugin_error',/(?:failed|error|exception|unable).{0,100}kokkbridge|kokkbridge.{0,80}(?:failed|exception)/i],
  ['map',/\bde_dust2\b/i],
  ['metamod',/\bmetamod\b/i],
  ['css',/\bcounterstrikesharp\b/i],
@@ -37,8 +42,31 @@ async function componentLogs(game){
 async function diagnostic({game,network,role,version,log}){
  const consolePath=path.join(game,'console.log'),start=new Date().toISOString();
  const prev=await fileState(consolePath),before=await componentLogs(game);
- let at=prev?.size||0,carry='',restored=false;const flags=new Set();
+ let at=prev?.size||0,restored=false;const flags=new Set();
  const code=s=>flags.add(s);
+ function reader(tag){
+  let partial='';
+  return chunk=>{
+   if(!chunk.length)return;
+   code(tag);
+   const data=partial+chunk.toString('utf8');
+   partial=data.slice(-256);
+   for(const [name,re] of checks)if(!flags.has(name)&&re.test(data))code(name);
+  };
+ }
+ const consoleReader=reader('console');
+ function stage(){
+  const has=k=>flags.has(k);
+  if(has('heartbeat'))return has('dust2')?'Проверяю условия «Осады»':'Жду Dust II';
+  if(has('runtime')||has('bridge'))return 'KokkBridge запущен, жду сигнал карты';
+  if(has('cfg'))return 'Конфиг выполнен, жду KokkBridge';
+  if(has('dotnet_loaded'))return 'Загружен .NET, жду KokkBridge';
+  if(has('css_loaded')||has('css'))return 'Запуск CounterStrikeSharp';
+  if(has('metamod_loaded')||has('metamod'))return 'Запуск MetaMod';
+  if(has('server_loaded'))return 'Загружен сервер CS2';
+  if(has('engine_loaded')||has('console')||has('output'))return 'Запуск движка CS2';
+  return 'Жду ответ процесса CS2';
+ }
  async function scan(){
   if(!restored&&await pack.metamodStatus(game)!=='ok')code('gameinfo_changed');
   if((await fileState(log))?.size)code('runtime');
@@ -54,9 +82,10 @@ async function diagnostic({game,network,role,version,log}){
     const data=b.toString('utf8');
     if(/(?:fatal|exception|failed to load|\[erro?r?\])/i.test(data))code('module_error');
     if(/kokkbridge/i.test(data))code('bridge_reference');
+    for(const [key,re] of checks)if(key.endsWith('_error')&&re.test(data))code(key);
    }finally{await fh.close()}
   }
-  if(network!=='solo')return;
+  if(network!=='solo'&&network!=='local')return;
   const st=await fileState(consolePath);
   if(!st)return;
   if(st.size<at||prev&&st.ino!==prev.ino&& !flags.has('console'))at=0;
@@ -66,10 +95,7 @@ async function diagnostic({game,network,role,version,log}){
    const buf=Buffer.alloc(Math.min(st.size-at,512*1024));
    const {bytesRead}=await file.read(buf,0,buf.length,at);
    at+=bytesRead;
-   if(bytesRead)code('console');
-   const data=carry+buf.toString('utf8',0,bytesRead);
-   carry=data.slice(-256);
-   for(const [name,re] of checks)if(!flags.has(name)&&re.test(data))code(name);
+   consoleReader(buf.subarray(0,bytesRead));
   }finally{await file.close()}
  }
  function line(s){
@@ -90,6 +116,11 @@ async function diagnostic({game,network,role,version,log}){
   if(has('request'))return 'Игрок вошёл, подтверждения режима нет.';
   if(has('launch_error'))return 'Не удалось запустить процесс игры или сервера.';
   if(has('gameinfo_changed'))return 'Во время запуска изменилась запись MetaMod в gameinfo.gi.';
+  if(has('bind_error'))return 'Сервер сообщил об ошибке привязки порта.';
+  if(has('steam_error'))return 'Сервер сообщил об ошибке запуска Steam API.';
+  if(has('gamedata_error'))return 'Ошибка загрузки данных модулей CS2.';
+  if(has('dotnet_error'))return 'Не удалось запустить среду .NET.';
+  if(has('plugin_error'))return 'Ошибка загрузки KokkBridge.';
   if(has('password_error'))return 'CS2 отклонила пароль.';
   if(has('module_error'))return 'В журнале есть ошибка модуля.';
   if(has('map_error'))return 'CS2 сообщила об ошибке загрузки карты.';
@@ -101,17 +132,23 @@ async function diagnostic({game,network,role,version,log}){
   if(has('dust2')&&has('client_start')&&!has('request'))return 'Сервер готов, вход клиента не подтверждён.';
   if(has('bridge')||has('runtime'))return 'Плагин запустился, Dust II не подтверждена.';
   if(has('disconnect'))return 'CS2 сообщила об отключении до запуска режима.';
+  if(has('dotnet_loaded'))return 'Среда .NET загружена. Нет ответа KokkBridge.';
+  if(has('css_loaded'))return 'CounterStrikeSharp загружен. Запуск .NET не подтверждён.';
+  if(has('metamod_loaded'))return 'MetaMod загружен. Нет подтверждения CounterStrikeSharp.';
   if(has('css'))return 'Есть записи CounterStrikeSharp, но нет ответа KokkBridge.';
   if(has('metamod'))return 'Есть записи MetaMod, но нет ответа KokkBridge.';
+  if(has('server_loaded')||has('cfg'))return 'Сервер запустился. Нет подтверждения MetaMod.';
+  if(has('engine_loaded'))return 'Движок загружен. Нет подтверждения запуска сервера.';
+  if(has('server_timeout'))return 'За 90 секунд сервер не подтвердил готовность.';
   return 'Нет ответа KokkBridge. Загрузка плагина не подтверждена.';
  }
  function report(){
-  return ['KokkLauncher '+version+' | '+start,network+' / '+role+' / de_dust2',message(),[...flags].join(' ')||'prepared'].join('\r\n');
+  return ['KokkLauncher '+version+' | '+start,network+' / '+role+' / de_dust2 · '+Math.max(0,Math.floor((Date.now()-Date.parse(start))/1000))+' с',message(),[...flags].join(' ')||'prepared'].join('\r\n');
  }
  async function collect(){
   try{await scan()}catch{code('read_error')}
   return report();
  }
- return {code,line,collect,message,report,restored(){restored=true},confirmed:()=>flags.has('accepted')||flags.has('build')};
+ return {code,line,collect,message,report,reader,stage,restored(){restored=true},confirmed:()=>flags.has('accepted')||flags.has('build')};
 }
 module.exports={diagnostic};
