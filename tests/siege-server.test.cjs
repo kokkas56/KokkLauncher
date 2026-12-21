@@ -341,3 +341,10 @@ test('Night changing map before local_full still requests FENIX and diagnoses a 
  assert.match(diag.report(),/workshop_match/);assert.doesNotMatch(diag.report(),/host_map_end|workshop_day/);
  diag.line('time FENIX411 map_end');assert.match(diag.message(),/Карта закрылась/);
 });
+test('fort routing and ghost report codes contain no names or positions',async t=>{
+ const {game}=await fixture(t);
+ const diag=await diagnostic({game,network:'solo',role:'fenix',version:'0.4.17',log:path.join(game,'absent')});
+ diag.line('time fort detour slot=5 id=32');diag.line('time fort breach slot=5 id=32 probes=12');
+ diag.line('time spirit end clear');diag.line('time spirit end embedded');
+ assert.match(diag.report(),/fort_detour fort_breach ghost_clear ghost_in_wall/);assert.doesNotMatch(diag.report(),/slot=|id=32/);
+});

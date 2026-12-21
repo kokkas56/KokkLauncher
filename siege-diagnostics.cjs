@@ -159,6 +159,8 @@ async function diagnostic({game,network,role,version,log,map="de_dust2"}){
   if(/^\S+ fort49 \w+ custom/.test(s))code('model_spawned');
   if(/^\S+ fort49 stock/.test(s))code('stock_spawned');
   if(/^\S+ fort49 fallback/.test(s))code('model_rejected');
+  const obstacle=/^\S+ fort (detour|breach) slot=\d+ id=\d+/.exec(s);
+  if(obstacle)code('fort_'+obstacle[1]);
   if(/^\S+ spirit end (clear|embedded)$/.test(s))code(s.endsWith('clear')?'ghost_clear':'ghost_in_wall');
   if(/^\S+ spirit fade /.test(s))code('ghost_fade_error');
   if(/^\S+ shield:/.test(s))code('shield_error');
