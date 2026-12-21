@@ -41,7 +41,7 @@ function updateMap(){
  }
  $('mapCount').textContent='Показано: '+count+' из '+cards().length+(inventory.known?' · установлено: '+inventory.ids.length:'');
  const visible=cards().filter(b=>!b.hidden);if(visible.length&&!visible.some(b=>b.dataset.map===selectedMap)){selectedMap=visible[0].dataset.map;return updateMap();}
- $('play').disabled=busy||!lastStatus.game||!lastStatus.installed||!selected||selected.hidden||selected.dataset.available==='no'||(!siege&&profileDirty);if(siege)$('mapHint').textContent='Зомби-осада · после загрузки введи в консоль: sv_cheats 1; css_kokk_siege start';if(trainingInit)trainingHint();
+ $('play').disabled=busy||!lastStatus.game||!lastStatus.installed||!selected||selected.hidden||selected.dataset.available==='no'||(!siege&&profileDirty);if(siege)$('mapHint').textContent='Зомби-осада · автоматическое лобби · V — команды · N — магазин · MOUSE3 — метка';if(trainingInit)trainingHint();
 }
 let lastStatus={};
 function renderLan(s){
@@ -109,7 +109,30 @@ async function refreshStats(){
 }
 $('refreshStats').onclick=refreshStats;$('statsSession').onchange=()=>showSession();$('statsRound').onchange=showRound;
 for(const b of document.querySelectorAll('[data-tab]'))b.addEventListener('click',()=>{for(const [id,name] of Object.entries(tabs)){$(id).hidden=id!==b.dataset.tab;}for(const nav of document.querySelectorAll('[data-tab]'))nav.classList.toggle('active',nav===b);$('heading').textContent=tabs[b.dataset.tab];$('subtitle').hidden=b.dataset.tab!=='home';if(b.dataset.tab==='stats')refreshStats();});
-function render(s){$('gameStatus').textContent=s.game?'Найдено ✓':'Не найдено';$('folder').textContent=s.game||'CS2 не найдена';$('version').textContent=s.installed||'Не установлена';$('release').textContent=(s.packCheckError?'Ошибка проверки: '+s.packCheckError+'\n':'')+(s.latest?(s.latest===s.installed?'Актуальная версия: ':'Доступно: ')+s.latest+'\n'+(s.notes||''):s.packCheckError?'Статус релиза неизвестен':'Нет опубликованной стабильной сборки');$('appVersion').textContent='Лаунчер '+(s.appVersion||'');$('install').disabled=busy||!s.game||!s.latest;$('play').disabled=busy||!s.game||!s.installed;$('importPack').disabled=busy||!s.game;$('rollback').disabled=busy||!s.installed;$('audit').disabled=busy||!s.installed;$('repair').disabled=busy||!s.installed;$('diagnose').disabled=busy||!s.game;$('publish').disabled=busy||!$('reviewed').checked;initProfile(s);initTraining(s);renderMaps(s);renderLan(s);$('trainingDelete').disabled=busy||!$('trainingPreset').value.startsWith('custom:');}
+let quickBusy=false,quickError='';
+function renderQuick(s){
+ const q=s.siegeSession||{};
+ for(const b of document.querySelectorAll('[data-role]'))b.disabled=busy||!s.game||(q.active&&!q.joined);
+ $('quickMode').disabled=$('buildKey').disabled=busy||q.active;
+ $('quickCopy').hidden=!q.ready;
+ $('quickInvite').hidden=!q.active||!s.lanReady;
+ $('quickLog').hidden=!q.log;
+ $('quickStop').hidden=!q.active;
+ $('quickStatus').textContent=quickError||q.message||(!s.game?'Выбери папку CS2 в настройках.':'Стройка без волн · мышь ↑↓ для выбора · ЛКМ поставить · ПКМ отменить');
+ if(q.active)for(const id of ['play','choose','install','supply','ordinary','importPack','repair','rollback','appUpdate'])$(id).disabled=true;
+}
+function render(s){$('gameStatus').textContent=s.game?'Найдено ✓':'Не найдено';$('folder').textContent=s.game||'CS2 не найдена';$('version').textContent=s.installed||'Не установлена';$('release').textContent=(s.packCheckError?'Ошибка проверки: '+s.packCheckError+'\n':'')+(s.latest?(s.latest===s.installed?'Актуальная версия: ':'Доступно: ')+s.latest+'\n'+(s.notes||''):s.packCheckError?'Статус релиза неизвестен':'Нет опубликованной стабильной сборки');$('appVersion').textContent='Лаунчер '+(s.appVersion||'');$('install').disabled=busy||!s.game||!s.latest;$('play').disabled=busy||!s.game||!s.installed;$('importPack').disabled=busy||!s.game;$('rollback').disabled=busy||!s.installed;$('audit').disabled=busy||!s.installed;$('repair').disabled=busy||!s.installed;$('diagnose').disabled=busy||!s.game;$('publish').disabled=busy||!$('reviewed').checked;initProfile(s);initTraining(s);renderMaps(s);renderLan(s);renderQuick(s);$('trainingDelete').disabled=busy||!$('trainingPreset').value.startsWith('custom:');}
+for(const button of document.querySelectorAll('[data-role]'))button.onclick=()=>run(async()=>{
+ quickError='';quickBusy=true;
+ $('quickStatus').textContent='Готовлю запуск…';
+ try{return await window.kokk.quickSiege(button.dataset.role,$('quickMode').value,$('buildKey').checked)}
+ catch(e){quickError=e.message;throw e}
+ finally{quickBusy=false}
+});
+$('quickStop').onclick=()=>run(async()=>{quickError='';$('quickStatus').textContent='Завершаю сервер…';return window.kokk.siegeStop()});
+$('quickLog').onclick=()=>run(()=>window.kokk.siegeLog());
+$('quickCopy').onclick=()=>run(async()=>{const r=await window.kokk.siegeConnect();quickError=r.message;return r});
+$('quickInvite').onclick=()=>{$('lanInvite').scrollIntoView({block:'center'});$(lastStatus.sessionMode==='internet'?'internetAddress':'lanAddress').focus()};
 async function run(fn){if(busy)return;busy=true;for(const b of document.querySelectorAll('button'))b.disabled=true;try{const result=await fn();if(result&&result.message)$('log').textContent=result.message;}catch(e){$('log').textContent=e.message;}finally{busy=false;for(const b of document.querySelectorAll('button'))b.disabled=false;try{render(await window.kokk.status());}catch(e){$('log').textContent=e.message;}}}
 for(const id of ['choose','check','install','importPack','rollback','audit','repair','diagnose','appUpdate'])$(id).onclick=()=>run(()=>window.kokk[id]());
 $('mapWorkshop').onclick=()=>run(()=>window.kokk.openWorkshop(selectedMap));
@@ -132,6 +155,9 @@ $('trainingWheels').onchange=saveTrainingLocal;
 $('trainingSwap').onclick=()=>run(async()=>{const p=await window.kokk.trainingReverse(readTraining());writeTraining(p);renderTrainingOptions('edited');saveTrainingLocal();return {message:'Стороны шаблона поменяны.'};});
 $('trainingSave').onclick=()=>run(async()=>{const name=$('trainingName').value.trim();if(!name)throw Error('Введи название шаблона.');if(trainingCustom.length>=30)throw Error('Максимум 30 своих шаблонов.');const p=readTraining();await window.kokk.trainingReverse(p);const id=String(Date.now())+'-'+Math.random().toString(36).slice(2,8);trainingCustom.push({id,name,settings:p});renderTrainingOptions('custom:'+id);saveTrainingLocal();return {message:'Шаблон сохранён.'};});
 $('trainingDelete').onclick=()=>run(async()=>{const id=$('trainingPreset').value;if(!id.startsWith('custom:'))return {message:'Выбери свой шаблон.'};trainingCustom=trainingCustom.filter(p=>'custom:'+p.id!==id);renderTrainingOptions('edited');saveTrainingLocal();return {message:'Шаблон удалён.'};});
+$('ordinary').onclick=()=>run(()=>window.kokk.ordinary());
+$('supply').onclick=()=>run(()=>window.kokk.supply());
+$('siegeMode').onclick=()=>{$('mapFilter').value='siege';$('mapSearch').value='';$('mapTeamFilter').value='all';$('mapTimeFilter').value='all';updateMap()};
 $('play').onclick=()=>run(()=>window.kokk.play(selectedMap,$('sessionMode').value,!siegeSelected()&&$('trainingEnabled').checked?readTraining():null,$('trainingWheels').value,siegeSelected()));
 $('copyLanInvite').onclick=()=>run(()=>window.kokk.copyLanInvite(lastStatus.sessionMode==='internet'?$('internetAddress').value:$('lanAddress').value));
 $('inspectRelease').onclick=()=>run(()=>window.kokk.inspectRelease($('releaseVersion').value));
@@ -139,6 +165,6 @@ $('draft').onclick=()=>run(()=>window.kokk.draft($('releaseVersion').value,$('re
 $('publish').onclick=()=>run(()=>window.kokk.publish($('releaseVersion').value,$('reviewed').checked));
 $('reviewed').onchange=()=>{$('publish').disabled=busy||!$('reviewed').checked;};
 installNightPreviewFallback();
-window.kokk.onProgress(m=>{$('log').textContent=m;if(m.startsWith('ИИ:'))$('aiStatus').textContent=m;});
+window.kokk.onProgress(m=>{if(quickBusy||lastStatus.siegeSession?.active){quickError='';$('quickStatus').textContent=m;}$('log').textContent=m;if(m.startsWith('ИИ:'))$('aiStatus').textContent=m;});
 window.kokk.onPackStatus(async()=>{if(!busy)try{render(await window.kokk.status());}catch(e){$('log').textContent=e.message;}});
-run(()=>window.kokk.check());
+run(async()=>({message:'Выбери Steam или тренировку с плагинами.'})).then(()=>window.kokk.check().then(async()=>{if(!busy)render(await window.kokk.status())}).catch(()=>{}));

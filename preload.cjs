@@ -1,5 +1,9 @@
 const {contextBridge, ipcRenderer}=require('electron');
 contextBridge.exposeInMainWorld('kokk',Object.freeze({
+ quickSiege:(role,mode,bind)=>ipcRenderer.invoke('quick-siege',role,mode,bind),
+ siegeStop:()=>ipcRenderer.invoke('siege-stop'),
+ siegeConnect:()=>ipcRenderer.invoke('siege-connect'),
+ siegeLog:()=>ipcRenderer.invoke('siege-log'),
  status:()=>ipcRenderer.invoke('status'),
  telemetry:()=>ipcRenderer.invoke('telemetry'),
  choose:()=>ipcRenderer.invoke('choose'),
@@ -10,6 +14,7 @@ contextBridge.exposeInMainWorld('kokk',Object.freeze({
  audit:()=>ipcRenderer.invoke('audit'),
  repair:()=>ipcRenderer.invoke('repair'),
  diagnose:()=>ipcRenderer.invoke('diagnose'),
+ ordinary:()=>ipcRenderer.invoke('ordinary'),supply:()=>ipcRenderer.invoke('supply'),
  play:(map,privateLan,settings,wheels,siege=false)=>ipcRenderer.invoke('play',map,privateLan,settings,wheels,siege),
  trainingReverse:p=>ipcRenderer.invoke('training-reverse',p),
  openWorkshop:id=>ipcRenderer.invoke('open-workshop',id),

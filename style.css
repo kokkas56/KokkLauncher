@@ -103,3 +103,20 @@ article{background:linear-gradient(150deg,#34313aaf,#24242bd9);border-color:#fff
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 
 .map-card[data-map="de_dust2_night"] img.map-preview-reference{filter:brightness(.38) saturate(.55) hue-rotate(15deg)}
+
+.classic-launch,#quickTools,.siege-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.classic-launch{margin:10px 0}
+.siege-quick{margin:0 0 22px;position:relative;isolation:isolate;overflow:hidden;background:#272529;border-color:#985e5e55}
+.siege-quick:before{content:'';position:absolute;inset:0;z-index:-1;background:linear-gradient(95deg,#232124 5%,#262226bb 65%,#26181875),linear-gradient(#1a171833 0%,#201d21ed 98%),url("maps/de_dust2.jpg") center 48% / cover}
+.siege-top{justify-content:space-between}
+.siege-top h3{margin:2px 0 0;font-size:26px}
+.siege-top small{font-weight:700;font-size:10px;letter-spacing:1.6px;color:#edc0ae}
+.siege-top select{width:auto;max-width:100%;font-size:13px;border-radius:10px;padding:9px 10px}
+.siege-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:14px 0}
+.siege-actions button{border-radius:10px;font-size:14px;padding:12px 4px}
+.siege-actions button:first-child{background:linear-gradient(120deg,#c3484c,#912e36);border-color:#e05b5c}
+.siege-quick .check{margin:0 0 6px;font-size:13px;color:#f1dfd7;display:flex;align-items:center;gap:7px}
+.siege-quick .check input{width:15px;height:15px;margin:0;padding:0;accent-color:#b73b42}
+#quickStatus{font-size:12px;color:#dfd7da;line-height:1.5;overflow-wrap:anywhere}
+#quickTools button{margin-top:10px;padding:8px 10px;font-size:12px;border-radius:8px}
+#quickTools button[hidden]{display:none}

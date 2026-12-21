@@ -1,6 +1,6 @@
 {
   "name": "kokklauncher",
-  "version": "0.3.9",
+  "version": "0.4.1",
   "productName": "KokkLauncher",
   "description": "Kokk × FENIX private CS2 training launcher",
   "author": "Kokk",
@@ -8,9 +8,9 @@
   "main": "main.cjs",
   "scripts": {
     "start": "electron .",
-    "check": "node --check main.cjs && node --check preload.cjs && node --check renderer.cjs && node --check pack.cjs && node --check practice.cjs && node --check scripts/fetch-map-images.cjs && node --check map-catalog.cjs && node --check ai-profile.cjs && node --check telemetry.cjs && node --check private-session.cjs && node --check training-presets.cjs && node --check roster.cjs && node --check wheel-launch.cjs && node --check siege-launch.cjs && node --test tests/*.test.cjs",
+    "check": "node --check main.cjs && node --check preload.cjs && node --check renderer.cjs && node --check pack.cjs && node --check practice.cjs && node --check scripts/fetch-map-images.cjs && node --check map-catalog.cjs && node --check ai-profile.cjs && node --check telemetry.cjs && node --check private-session.cjs && node --check training-presets.cjs && node --check roster.cjs && node --check wheel-launch.cjs && node --check siege-launch.cjs && node --check siege-server.cjs && node --check siege-session.cjs && node --check scripts/prepare-resources.cjs && node --test tests/*.test.cjs",
     "dist": "npm run maps && electron-builder --win nsis --x64 --publish never",
-    "maps": "node scripts/fetch-map-images.cjs"
+    "maps": "node scripts/prepare-resources.cjs"
   },
   "dependencies": {
     "adm-zip": "0.5.16",
@@ -18,7 +18,9 @@
   },
   "devDependencies": {
     "electron": "39.2.7",
-    "electron-builder": "26.0.12"
+    "electron-builder": "26.0.12",
+    "7zip-bin": "5.2.0",
+    "@electron/asar": "4.3.4"
   },
   "build": {
     "appId": "ru.kokk.fenix.launcher",
@@ -44,7 +46,14 @@
       "training-presets.cjs",
       "roster.cjs",
       "wheel-launch.cjs",
-      "siege-launch.cjs"
+      "siege-launch.cjs",
+      "game-mode.cjs",
+      "steam-profile.cjs",
+      "fenix_f6_menu.cfg",
+      "siege-server.cjs",
+      "siege-session.cjs",
+      "server/KokkBridge.dll",
+      "server/KokkBridge.deps.json"
     ],
     "win": {
       "target": [
@@ -68,6 +77,15 @@
         "repo": "KokkLauncher",
         "releaseType": "release"
       }
-    ]
+    ],
+    "extraResources": [
+      {
+        "from": "generated/siege.zip",
+        "to": "siege.zip"
+      }
+    ],
+    "releaseInfo": {
+      "releaseNotes": "Осада 3.1 Preview на Dust II. Быстрый запуск стройки, защиты или орды с отдельным сервером. Закройте CS2 перед обновлением. Игровое тестирование продолжается."
+    }
   }
 }

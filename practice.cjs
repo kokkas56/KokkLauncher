@@ -78,7 +78,7 @@ async function activate({game,map,workshopId=null,internalName=null,since,progre
     if(signal.aborted)return;
     const confirmed=await recent(log,since);
     if(!ready(confirmed,map,sessionMode,workshopId,internalName)||!await isRunning())continue;
-    if(manualSiege){progress('ИИ: карта готова. Запуск осады вручную: css_kokk_siege start');onConfirmed();return;}
+    if(manualSiege){progress('ИИ: карта готова. Запрошено лобби осады. Если оно не появилось, введи css_kokk_siege lobby');onConfirmed();return;}
     if(siege&&!siegeLaunch.supported(confirmed)){progress('ИИ: для Zombie Siege обнови серверный мод до 2.4.12+; осада не запущена.');return;}
     requestAt=Date.now();
     try{await fs.writeFile(request,requestText,{flag:'wx'});owned=true;}catch(e){if(e.code==='EEXIST'){progress('ИИ: уже есть локальный запрос. Проверь css_kokk_status.');return;}throw e;}

@@ -48,7 +48,7 @@ test('update removes only unchanged obsolete files and rollback restores them',a
  }finally{await fs.rm(root,{recursive:true,force:true});}
 });
 
-test('audit detects Steam reset, repair reconnects MetaMod, unrelated gameinfo is preserved',async t=>{
+test('Steam-safe install stays inactive, session toggle restores original bytes',async t=>{
  const {install,metamodStatus}=require('../pack.cjs');
  const root=await fs.mkdtemp(path.join(os.tmpdir(),'kokk-steam-reset-'));
  t.after(()=>fs.rm(root,{recursive:true,force:true}));
@@ -60,9 +60,14 @@ test('audit detects Steam reset, repair reconnects MetaMod, unrelated gameinfo i
  const r={rel:'cfg/fenix_kokk.cfg',sha:sha('data')};
  await fs.writeFile(path.join(game,r.rel),'data');await fs.writeFile(path.join(stage,r.rel),'data');
  assert.equal(await metamodStatus(game),'inactive');
- assert.deepEqual((await audit(game,[r])).issues,[{rel:'gameinfo.gi (MetaMod)',kind:'inactive'}]);
+ assert.deepEqual((await audit(game,[r])).issues,[]);
  await install(game,stage,[r],backup,{tag:'test'},()=>{});
+ assert.equal(await metamodStatus(game),'inactive');
+ const {setMetaMod}=require('../pack.cjs');
+ await setMetaMod(game,true);
  assert.equal(await metamodStatus(game),'ok');
+ await setMetaMod(game,false);
+ assert.equal(await fs.readFile(path.join(game,'gameinfo.gi'),'utf8'),original);
  assert.equal((await audit(game,[r])).issues.length,0);
  assert.match(await fs.readFile(path.join(game,'gameinfo.gi'),'utf8'),/Game csgo\r\n/);
  await fs.writeFile(path.join(game,'gameinfo.gi'),'SearchPaths {\n // Game csgo/addons/metamod\n}\n');

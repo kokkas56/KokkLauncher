@@ -24,7 +24,8 @@ async function copyLanInvite(address){
  if(lanSession.mode==='internet'&&!address)throw Error('Укажи внешний IPv4-адрес хоста.');
  const r=await exec('tasklist.exe',['/FI','IMAGENAME eq cs2.exe','/FO','CSV','/NH'],{windowsHide:true});
  if(!/"cs2\.exe"/i.test(r.stdout)){lanSession=null;throw Error('CS2 не запущена.');}
- clipboard.writeText(sessions.invite(address,lanSession.password,LAN_PORT));
+ const invite=sessions.invite(address,lanSession.password,lanSession.port||LAN_PORT);
+ clipboard.writeText(invite);if(lanSession.port)lastSiegeCopy=invite;
  return {message:'Команда подключения скопирована. Отправь её только приглашённым друзьям.'};
 }
 async function setSessionMarker(game,mode,password){
@@ -65,8 +66,33 @@ async function autoGame(){
  return '';
 }
 function current(){return store.games[game]||null}
-async function status(){const mapInventory=await mapCatalog.installedMaps(game,steam);const mapInfo=Object.fromEntries(await Promise.all([...new Set([...mapCatalog.catalog.keys(),...mapInventory.ids])].map(async id=>[id,{...mapCatalog.mapInfo(id),capacity:await mapCatalog.mapCapacity(game,id,mapInventory.workshop[id]||null)}])));return {mapInventory,mapInfo,game,installed:current()?.tag||'',latest:latest?.tag||'',notes:latest?.notes||'',packCheckError,lanAddresses:lanAddresses(),lanReady:Boolean(lanSession?.confirmed&&lanSession.game===game&&Date.now()<lanSession.expires),sessionMode:lanSession?.game===game?lanSession.mode:'solo',aiProfile:storedProfile(),profileEnabled:store.profileEnabled===true,trainingPresets:training.presets,trainingDefaults:training.defaults,appVersion:app.getVersion()}}
-async function assertClosed(){const r=await exec('tasklist.exe',['/FI','IMAGENAME eq cs2.exe','/FO','CSV','/NH'],{windowsHide:true});if(/"cs2\.exe"/i.test(r.stdout))throw Error('Закрой CS2 перед установкой или откатом.')}
+async function status(){const mapInventory=await mapCatalog.installedMaps(game,steam);const mapInfo=Object.fromEntries(await Promise.all([...new Set([...mapCatalog.catalog.keys(),...mapInventory.ids])].map(async id=>[id,{...mapCatalog.mapInfo(id),capacity:await mapCatalog.mapCapacity(game,id,mapInventory.workshop[id]||null)}])));return {siegeSession:{active:!!dedicated,joined:!!dedicated?.joined,ready:!!dedicated?.ready,message:siegeMessage,log:!!lastSiegeLog},mapInventory,mapInfo,game,installed:current()?.tag||'',latest:latest?.tag||'',notes:latest?.notes||'',packCheckError,lanAddresses:lanAddresses(),lanReady:Boolean(lanSession?.confirmed&&lanSession.game===game&&Date.now()<lanSession.expires),sessionMode:lanSession?.game===game?lanSession.mode:'solo',aiProfile:storedProfile(),profileEnabled:store.profileEnabled===true,trainingPresets:training.presets,trainingDefaults:training.defaults,appVersion:app.getVersion()}}
+let guarded=false;
+async function ordinary(){
+ if(!game||!steam)throw Error('Выбери папку CS2 и проверь Steam');
+ await assertClosed();
+ const {response}=await dialog.showMessageBox(win,{message:'Запустить обычную CS2 через Steam?',detail:'F6 включает меню FENIX и при запуске напрямую из Steam. Можно также вернуть покупку на B и метку на среднюю кнопку мыши. Изменяемые конфиги сохраняются рядом в .bak.',buttons:['F6 + B и метка','Только F6','Без настройки','Отмена'],cancelId:3});
+ if(response===3)return {message:'Отменено'};
+ await assertClosed();
+ if(response<2)await require('./steam-profile.cjs').profile(game,response===0);
+ await pack.setMetaMod(game,false);
+ const child=spawn(path.join(steam,'steam.exe'),['-applaunch','730'],{detached:true,stdio:'ignore'});
+ await new Promise((ok,fail)=>{child.once('spawn',ok);child.once('error',fail)});child.unref();
+ return {message:'Обычный запуск Steam · без плагинов Kokk'};
+}
+async function guardSession(root,running){
+ try{
+  let seen=false;
+  for(let i=0;seen||i<90;i++){
+   await new Promise(resolve=>setTimeout(resolve,1000));
+   if(await running().catch(()=>seen)){seen=true}else if(seen)break;
+  }
+ }finally{
+  try{await pack.setMetaMod(root,false);await setSessionMarker(root,'solo',null)}
+  finally{guarded=false;lanSession=null;practiceWatch?.abort()}
+ }
+}
+async function assertClosed(){if(guarded)throw Error('Дождись завершения игровой сессии.');const r=await exec('tasklist.exe',['/FI','IMAGENAME eq cs2.exe','/FO','CSV','/NH'],{windowsHide:true});if(/"cs2\.exe"/i.test(r.stdout))throw Error('Закрой CS2 перед установкой или откатом.')}
 async function exclusive(fn){if(busy)throw Error('Другая операция уже выполняется');busy=true;try{return await fn()}finally{busy=false}}
 function bind(channel,fn){ipcMain.handle(channel,(e,...args)=>{if(!win||e.sender!==win.webContents||e.senderFrame!==win.webContents.mainFrame)throw Error('Недопустимый источник');return fn(...args)})}
 async function check(){try{latest=await pack.latest();packCheckError='';return {message:latest?'Доступна версия '+latest.tag:'Нет опубликованного стабильного релиза сборки.'}}catch(e){packCheckError=String(e.message||e);throw e}}
@@ -75,11 +101,12 @@ async function runInstall(local=null,repair=false){
  if(!game||(!latest&&!local))throw Error('Выбери CS2 и проверь обновления.');
  await assertClosed();
  const localHash=local?await pack.fileHash(local):null;
- let release=local?{tag:'local-'+localHash.slice(0,12)}:latest;
+ let release=local?{tag:localHash==='e1a8f1ce24e670031637e6fe5ac794e6d80806a05f9939c5eecbbcd1744dad13'?'Осада 3.0.12':'local-'+localHash.slice(0,12)}:latest;
  if(repair&&current()?.tag!==release.tag){
   if(!local||!current()?.manifest)throw Error('Для восстановления нужна точно установленная версия. Используй исходный ZIP или обновление отдельно.');
   release={tag:current().tag};
  }
+ if(!local&&current()?.tag==='Осада 3.0.12'&&release.tag==='pack-1.9.2')throw Error('Это старая сборка. Сохраняю Осаду 3.0.12.');
  const answer=await dialog.showMessageBox(win,{type:'question',buttons:['Установить','Отмена'],defaultId:0,cancelId:1,message:(repair?'Восстановить ':'Установить ')+release.tag+'?',detail:'Изменённые файлы, включая настройки, будут сохранены в резервную копию и заменены файлами из пакета.'});
  if(answer.response!==0)return {message:'Отменено'};
  const temp=await fs.mkdtemp(path.join(os.tmpdir(),'KokkLauncher-'));const prev=current();
@@ -126,7 +153,7 @@ async function diagnose(){
  for(const rel of required){try{const st=await fs.lstat(path.join(game,rel));lines.push((st.isFile()&&!st.isSymbolicLink()?'Есть: ':'Некорректный файл: ')+rel)}catch(e){lines.push((e.code==='ENOENT'?'Нет: ':'Недоступен: ')+rel)}}
  try{const r=await exec('tasklist.exe',['/FI','IMAGENAME eq cs2.exe','/FO','CSV','/NH'],{windowsHide:true});lines.push('CS2 запущена: '+(/"cs2\\.exe"/i.test(r.stdout)?'да':'нет'))}catch{lines.push('Процесс CS2: не удалось проверить')}
  try{const st=await fs.lstat(path.join(game,'addons','counterstrikesharp','plugins','KokkBridge','kokk_runtime.log'));lines.push(st.isFile()&&!st.isSymbolicLink()?'Журнал KokkBridge обновлён: '+st.mtime.toISOString():'Журнал KokkBridge: некорректный файл')}catch{lines.push('Журнал KokkBridge: недоступен')}
- const activation=await pack.metamodStatus(game);lines.push('MetaMod в gameinfo.gi: '+(activation==='ok'?'подключён':activation==='inactive'?'не подключён; восстанови сборку':'файл отсутствует или недоступен'));
+ const activation=await pack.metamodStatus(game);lines.push('MetaMod в gameinfo.gi: '+(activation==='ok'?'подключён':activation==='inactive'?'отключён для Steam':'файл отсутствует или недоступен'));
  lines.push('Наличие файлов не подтверждает работу ИИ. Подтверждение появляется после запуска карты.');
  return {message:lines.join('\n')};
 }
@@ -147,7 +174,7 @@ async function play(map='de_dust2',requested='solo',settings=null,wheels='kokk',
  if(siege){if(!mapCatalog.siegeMap(map))throw Error('Для осады доступны только две Dust II.');settings=null;}
  const sessionMode=sessions.mode(requested),shared=sessionMode!=='solo';
  if(!game||!current())throw Error('Сначала установи сборку через лаунчер.');
- if(await pack.metamodStatus(game)!=='ok')throw Error('MetaMod не подключён в gameinfo.gi. Steam мог сбросить файл. Восстанови сборку в лаунчере перед тренировкой.');
+ if(siege)await fs.access(path.join(game,'cfg','fenix_kokk_siege.cfg'));
  const {mode,workshopId,internalName}=await mapCatalog.validateMap(game,map,steam);
  if(!steam)throw Error('Steam не найден.');
  await assertClosed();
@@ -161,15 +188,17 @@ async function play(map='de_dust2',requested='solo',settings=null,wheels='kokk',
  }
  await assertClosed();
  const cfg=settings?await training.prepare(game,settings):'fenix_kokk';
- const wheel=await wheelLaunch.args(game,wheels);
+ const wheel=await wheelLaunch.args(game,siege?'unchanged':wheels);
  await setSessionMarker(game,sessionMode,password);
  if(shared)lanSession={game,password,mode:sessionMode,confirmed:false,expires:Date.now()+12*60*60*1000};
  const watch=new AbortController();practiceWatch=watch;const since=Date.now();
- const child=spawn(path.join(steam,'steam.exe'),['-applaunch','730','-insecure','-maxplayers_override','32','+sv_lan',sessionMode==='internet'?'0':'1',...(shared?['-port',String(LAN_PORT),'+sv_password',password]:[]),'+game_type',mode[0],'+game_mode',mode[1],'+sv_cheats','1',...mapCatalog.launchArgs(map,workshopId,internalName,shared),...(siege?[]:['+exec_async',cfg]),...wheel.args],{detached:true,stdio:'ignore'});
- try{await new Promise((resolve,reject)=>{child.once('spawn',resolve);child.once('error',reject)});}catch(e){lanSession=null;await setSessionMarker(game,'solo',null).catch(()=>{});throw e;}child.unref();
+ let child;guarded=true;try{await pack.setMetaMod(game,true);
+ child=spawn(path.join(steam,'steam.exe'),['-applaunch','730','-insecure','-maxplayers_override','32','+sv_lan',sessionMode==='internet'?'0':'1',...(shared?['-port',String(LAN_PORT),'+sv_password',password]:[]),'+game_type',mode[0],'+game_mode',mode[1],'+sv_cheats','1',...mapCatalog.launchArgs(map,workshopId,internalName,shared),'+exec_async',siege?'fenix_kokk_siege':cfg,...wheel.args],{detached:true,stdio:'ignore'});
+ await new Promise((resolve,reject)=>{child.once('spawn',resolve);child.once('error',reject)});}catch(e){guarded=false;lanSession=null;await pack.setMetaMod(game,false);await setSessionMarker(game,'solo',null).catch(()=>{});throw e;}child.unref();
  const isRunning=async()=>{const r=await exec('tasklist.exe',['/FI','IMAGENAME eq cs2.exe','/FO','CSV','/NH'],{windowsHide:true});return /"cs2\.exe"/i.test(r.stdout);};
+ guardSession(game,isRunning).catch(e=>dialog.showErrorBox('Проверь режим CS2',e.message));
  practice.activate({game,map,workshopId,internalName,since,progress,signal:watch.signal,isRunning,sessionMode,settings,siege:false,manualSiege:siege,profile:!siege&&store.profileEnabled===true?storedProfile():null,onConfirmed:()=>{if(shared&&lanSession?.game===game&&!watch.signal.aborted){lanSession.confirmed=true;if(win&&!win.isDestroyed())win.webContents.send('pack-status');}}}).catch(e=>progress('ИИ: не подтверждён. '+e.message));
- return {message:(siege?'Zombie Siege · после загрузки введи css_kokk_siege start. ':'')+(shared?'Приватная '+(sessionMode==='internet'?'интернет':'LAN')+'-сессия ':'Локальная карта ')+map+' — ожидаем подтверждения FENIX и Kokk.'+wheel.note};
+ return {message:(siege?'Zombie Siege · запрошено лобби осады. ':'')+(shared?'Приватная '+(sessionMode==='internet'?'интернет':'LAN')+'-сессия ':'Локальная карта ')+map+' — ожидаем подтверждения FENIX и Kokk.'+wheel.note};
 }
 
 const PACK_REPO='kokkas56/KokkFenix-pack';
@@ -224,14 +253,100 @@ async function developerPublish(version,reviewed){
  return {message:'Релиз '+tag+' опубликован. Игроки получат его через проверку обновлений.'};
 }
 
-app.whenReady().then(async()=>{
+const siegeServer=require('./siege-server.cjs');
+const {startSession}=require('./siege-session.cjs');
+let dedicated=null,siegeMessage='',lastSiegeLog='',lastSiegeCopy='';
+function siegeNotice(message){
+ siegeMessage=message;progress(message);
+ if(win&&!win.isDestroyed())win.webContents.send('pack-status');
+}
+async function clientPresent(pid){
+ try{
+  const r=await exec('tasklist.exe',['/FI','IMAGENAME eq cs2.exe','/FO','CSV','/NH'],{windowsHide:true,timeout:6000});
+  return [...r.stdout.matchAll(/"cs2\.exe","(\d+)"/ig)].some(m=>Number(m[1])!==pid);
+ }catch{return null}
+}
+async function freePort(){
+ const socket=require('node:dgram').createSocket('udp4');
+ try{await new Promise((ok,fail)=>{socket.once('error',fail);socket.bind(siegeServer.port,'0.0.0.0',ok)})}
+ catch{throw Error('Порт UDP 27016 занят. Закрой предыдущий сервер.')}
+ finally{try{socket.close()}catch{}}
+}
+async function quickSiege(role,network,bindB){
+ siegeServer.validate(role,network,bindB);
+ if(dedicated){
+  if(!dedicated.joined)throw Error('Дождись входа на карту');
+  if((await dialog.showMessageBox(win,{message:'Перейти в другой режим? Текущие постройки будут сброшены.',buttons:['Перейти','Отмена'],cancelId:1})).response!==0)return;
+  await dedicated.switch(role);return {message:'Смена режима запрошена.'};
+ }
+ if(!game||!steam)throw Error('Проверь Steam и путь к CS2.');
+ await assertClosed();
+ if(network==='lan'&&!lanAddresses().length)throw Error('Локальный IPv4 не найден.');
+ if(network!=='solo'){
+  const r=await dialog.showMessageBox(win,{type:'warning',message:'Открыть частную «Осаду» для друзей?',detail:'Только доверенные игроки. Пароль создаётся автоматически. Без VAC, sv_cheats 1. Для интернета потребуется доступный UDP 27016. Настройки сети не меняются.',buttons:['Запустить','Отмена'],defaultId:1,cancelId:1});
+  if(r.response!==0)return;
+ }
+ await assertClosed();await freePort();
+ const pass=sessions.password();
+ const resources=app.isPackaged?process.resourcesPath:path.join(__dirname,'generated');
+ let setup;
+ guarded=true;lanSession=null;practiceWatch?.abort();
+ try{
+  if(current())await pack.setMetaMod(game,false);
+  if(await pack.metamodStatus(game)!=='inactive')throw Error('Проверь исходный gameinfo.gi. Для отдельного сервера нужна обычная CS2.');
+  setup=await siegeServer.prepare(game,resources,network,pass,bindB,progress);
+  lastSiegeLog=setup.dir;
+  if(await clientPresent(-1)!==false)throw Error('Закрой CS2 перед стартом «Осады».');
+  if(network!=='solo')lanSession={confirmed:false,game,password:pass,mode:network,port:siegeServer.port,expires:Date.now()+12*3600*1000};
+  dedicated=await startSession({
+   setup,role,hasClient:clientPresent,
+   launchServer:s=>spawn(s.exe,s.args,{cwd:s.base,windowsHide:true,stdio:'ignore'}),
+   launchClient:async args=>{
+    const child=spawn(path.join(steam,'steam.exe'),args,{detached:true,stdio:'ignore'});
+    await new Promise((ok,fail)=>{child.once('spawn',ok);child.once('error',fail)});child.unref();
+   },
+   notify:message=>{
+    if(lanSession)lanSession.confirmed=Boolean(dedicated?.joined);
+    siegeNotice(message);
+   },
+   done:message=>{
+    try{if(lastSiegeCopy&&clipboard.readText()===lastSiegeCopy)clipboard.clear();lastSiegeCopy=''}catch{}
+    guarded=false;dedicated=null;lanSession=null;siegeNotice(message);
+   }
+  });
+  siegeNotice('Запускаю сервер Dust II…');
+ }catch(e){
+  await setup?.clean().catch(()=>{});
+  guarded=false;dedicated=null;lanSession=null;siegeMessage=e.message;throw e;
+ }
+}
+
+if(!app.requestSingleInstanceLock())app.quit();
+else app.whenReady().then(async()=>{
  if(process.platform!=='win32'){dialog.showErrorBox('KokkLauncher','Требуется Windows x64.');app.quit();return}
  await load();steam=await steamRoot();game=await validGame(store.game)||await autoGame();
  win=new BrowserWindow({width:1060,height:760,minWidth:740,minHeight:600,backgroundColor:'#13171c',autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
+ app.on('second-instance',()=>{win.restore();win.show();win.focus()});
+ win.on('close',e=>{if(guarded){e.preventDefault();win.minimize();progress('До выхода из CS2 лаунчер останется свёрнутым для восстановления Steam.')}});
  win.webContents.setWindowOpenHandler(()=>({action:'deny'}));win.webContents.on('will-navigate',e=>e.preventDefault());
+ if(game&&current())try{await assertClosed();await pack.setMetaMod(game,false);await setSessionMarker(game,'solo',null)}catch(e){console.warn(e.message)}
+ bind('quick-siege',(role,mode,bindB)=>exclusive(()=>quickSiege(role,mode,bindB)));
+ bind('siege-stop',()=>exclusive(async()=>{if(dedicated){await dedicated.stop();await dedicated.finished;}}));
+ bind('siege-log',async()=>{if(lastSiegeLog)await shell.openPath(lastSiegeLog)});
+ bind('siege-connect',async()=>{
+  if(!dedicated?.ready)throw Error('Сервер ещё загружается');
+  clipboard.writeText(dedicated.setup.connect);lastSiegeCopy=dedicated.setup.connect;
+  return {message:'Вставь в консоль CS2 на этом ПК. В строке есть пароль.'};
+ });
+ bind('ordinary',()=>exclusive(ordinary));
+ bind('supply',()=>exclusive(async()=>{
+  const zip=app.isPackaged?path.join(process.resourcesPath,'siege.zip'):path.join(__dirname,'generated/siege.zip');
+  if(await pack.fileHash(zip)!=='e1a8f1ce24e670031637e6fe5ac794e6d80806a05f9939c5eecbbcd1744dad13')throw Error('Пакет 3.0.12 повреждён');
+  return runInstall(zip);
+ }));
  bind('status',status);
  bind('telemetry',()=>telemetry.read(game));
- bind('choose',()=>exclusive(async()=>{const a=await dialog.showOpenDialog(win,{properties:['openDirectory']});if(a.canceled)return {};const p=await validGame(a.filePaths[0]);if(!p)throw Error('Это не папка CS2');game=p;store.game=game;await save();return {message:'Папка выбрана'};}));
+ bind('choose',()=>exclusive(async()=>{if(guarded)throw Error('Сначала заверши сессию');const a=await dialog.showOpenDialog(win,{properties:['openDirectory']});if(a.canceled)return {};const p=await validGame(a.filePaths[0]);if(!p)throw Error('Это не папка CS2');game=p;store.game=game;await save();return {message:'Папка выбрана'};}));
  bind('check',()=>exclusive(check));
  bind('install',()=>exclusive(()=>runInstall()));
  bind('import-pack',()=>exclusive(async()=>{const a=await dialog.showOpenDialog(win,{properties:['openFile'],filters:[{name:'Kokk Fenix ZIP',extensions:['zip']}]});if(a.canceled)return {message:'Отменено'};return runInstall(a.filePaths[0]);}));
@@ -251,10 +366,10 @@ app.whenReady().then(async()=>{
  autoUpdater.autoDownload=true;autoUpdater.autoInstallOnAppQuit=false;
  autoUpdater.on('error',e=>progress('Обновление лаунчера: '+e.message));
  autoUpdater.on('download-progress',p=>progress('Лаунчер: '+Math.floor(p.percent)+'%'));
- autoUpdater.on('update-downloaded',async()=>{const r=await dialog.showMessageBox(win,{type:'info',buttons:['Перезапустить','Позже'],cancelId:1,message:'Обновление лаунчера загружено.'});if(r.response===0&&!busy)autoUpdater.quitAndInstall();});
+ autoUpdater.on('update-downloaded',async()=>{const r=await dialog.showMessageBox(win,{type:'info',buttons:['Перезапустить','Позже'],cancelId:1,message:'Обновление лаунчера загружено.'});if(r.response===0&&!busy&&!guarded)autoUpdater.quitAndInstall();});
  await win.loadFile('index.html');
  packPoll=setInterval(()=>pollPack(),5*60*1000);
  if(app.isPackaged)autoUpdater.checkForUpdates().catch(e=>progress('Обновление лаунчера: '+e.message));
 }).catch(e=>{dialog.showErrorBox('KokkLauncher',e.message);app.quit()});
-app.on('before-quit',()=>{practiceWatch?.abort();if(packPoll)clearInterval(packPoll);});
+app.on('before-quit',e=>{if(guarded){e.preventDefault();return;}practiceWatch?.abort();if(packPoll)clearInterval(packPoll);});
 app.on('window-all-closed',()=>app.quit());

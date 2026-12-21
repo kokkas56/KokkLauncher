@@ -29,7 +29,7 @@ test('valid export installs and rolls back without changing unrelated files',asy
  const records=await pack.unpack(f.zipfile,f.stage);
  const state=await pack.install(f.game,f.stage,records,f.backup,{tag:'pack-test'},()=>{});
  assert.equal(await fs.readFile(path.join(f.game,names[2]),'utf8'),'fixture-2');
- assert.match(await fs.readFile(path.join(f.game,'gameinfo.gi'),'utf8'),/csgo\/addons\/metamod/);
+ assert.deepEqual(await fs.readFile(path.join(f.game,'gameinfo.gi')),original);
  await pack.restore(f.game,f.backup,state);
  assert.equal(await fs.readFile(path.join(f.game,names[2]),'utf8'),'previous config');
  assert.equal(await fs.readFile(path.join(f.game,'cfg','unrelated.cfg'),'utf8'),'keep');

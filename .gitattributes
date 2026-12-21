@@ -1,0 +1,2 @@
+server/*.dll binary
+server/*.json text eol=lf

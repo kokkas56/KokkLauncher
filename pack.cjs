@@ -81,13 +81,17 @@ async function metamodStatus(game){
   return hasMetamod(str)?'ok':'inactive';
  }catch(e){return e.code==='ENOENT'?'missing':'unreadable';}
 }
+const {toggleMetaMod}=require('./game-mode.cjs');
 async function patchGameInfo(game){
  const file=await assertPlain(game,'gameinfo.gi');const old=await fs.readFile(file);
  const text=old.toString('utf8');if(!Buffer.from(text,'utf8').equals(old))throw Error('Неподдерживаемая кодировка gameinfo.gi');
- if(hasMetamod(text))return null;
- const matches=[...text.matchAll(/^(\s*"?SearchPaths"?\s*\{)[ \t]*(\r?\n)/gim)];
- if(matches.length!==1)throw Error('Не удалось безопасно найти SearchPaths');
- const m=matches[0],at=m.index+m[0].length;return Buffer.from(text.slice(0,at)+'\t\t\tGame\tcsgo/addons/metamod'+m[2]+text.slice(at),'utf8');
+ const changed=toggleMetaMod(text,false);return changed===text?null:Buffer.from(changed,'utf8');
+}
+async function setMetaMod(game,enabled){
+ const file=await assertPlain(game,'gameinfo.gi');const old=await fs.readFile(file);const text=old.toString('utf8');
+ if(!Buffer.from(text,'utf8').equals(old))throw Error('Неподдерживаемая кодировка gameinfo.gi');
+ const changed=toggleMetaMod(text,enabled);if(changed!==text)await atomicWrite(file,Buffer.from(changed,'utf8'));
+ return changed!==text;
 }
 async function atomicCopy(src,dest){
  const tmp=dest+'.kokk-'+crypto.randomUUID()+'.tmp';
@@ -186,7 +190,7 @@ async function audit(game,records,progress=()=>{}){
   checked++;if(checked%25===0||checked===records.length)progress('Проверка '+checked+' / '+records.length);
  }
  const activation=await metamodStatus(game);
- if(activation==='ok')ok++;else issues.push({rel:'gameinfo.gi (MetaMod)',kind:activation});
+ if(activation==='ok'||activation==='inactive')ok++;else issues.push({rel:'gameinfo.gi (MetaMod)',kind:activation});
  return {total:records.length+1,ok,issues};
 }
-module.exports={latest,download,unpack,install,restore,safePath,fileHash,atomicWrite,audit,metamodStatus};
+module.exports={latest,download,unpack,install,restore,safePath,fileHash,atomicWrite,audit,setMetaMod,metamodStatus};
