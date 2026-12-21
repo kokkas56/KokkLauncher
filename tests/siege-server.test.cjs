@@ -210,3 +210,66 @@ test('model diagnostics distinguish individual fallbacks and do not echo arbitra
  const out=d.report();assert.match(out,/cs_italy/);assert.match(out,/stakes_custom/);assert.match(out,/wood_fallback/);
  assert.match(out,/wood_stock/);assert.match(out,/112.00x18.00x36.00/);assert.doesNotMatch(out,/private_name|do_not_copy/);
 });
+test('Fenix provides matching host credentials before map and retries without copying the secret',async t=>{
+ const {game}=await fixture(t);
+ await fs.writeFile(path.join(game,'cfg','fenix_kokk.cfg'),'bind F6 fenix_menu\n');
+ for(const network of ['lan','internet','solo']){
+  const p=await require('../siege-server.cjs').fenixParameters(game,'',network,pass,keys.defaults,'host.cfg','guard.cfg',{map:'de_dust2'});
+  assert.ok(!p.clientArgs.join(' ').includes(pass)&&!p.retry.includes(pass));
+  if(network==='solo'){
+   assert.equal(p.guard,'');assert.doesNotMatch(p.config,/password/);assert.equal(p.retry,'map de_dust2; exec_async host.cfg');continue;
+  }
+  for(const payload of [p.guard,p.config]){
+   assert.ok(payload.includes('password "'+pass+'"\r\nsv_password "'+pass+'"'));
+   assert.ok(payload.includes('sv_lan '+Number(network==='lan')));
+  }
+  assert.ok(p.clientArgs.indexOf('guard.cfg')>0&&p.clientArgs.indexOf('guard.cfg')<p.clientArgs.indexOf('+map'));
+  assert.equal(p.retry,'exec guard.cfg; map de_dust2; exec_async host.cfg');
+ }
+});
+test('Fenix keeps waiting when the map is ready without a host and permits a retry',async t=>{
+ const {game}=await fixture(t),log=path.join(game,'fake.log'),events=[],notes=[];
+ let clock=0;
+ const diag=await diagnostic({game,network:'lan',role:'fenix',version:'0.4.11',log});
+ diag.restored();
+ const setup={solo:true,fenix:true,selection:{map:'de_dust2'},log,diag,clientArgs:['game'],
+  ready:async()=>events.push('ready'),command:async r=>events.push(r),clean:async()=>events.push('clean')};
+ const s=await startSession({setup,role:'fenix',launchServer(){assert.fail()},launchClient:async()=>fs.writeFile(log,ping(0)),
+  hasClient:async()=>clock<20000,notify:m=>notes.push(m),done(){events.push('done')},now:()=>clock,delay:async()=>{
+   clock+=1000;if(clock>30000)throw Error('timeout');
+   if(clock===15000){assert.deepEqual(events,[]);await fs.appendFile(log,ping(1));}
+   if(clock===17000)await fs.appendFile(log,ping(1).replace('phase=waiting','phase=fenix'));
+  }});
+ await s.finished;
+ assert.ok(notes.some(s=>s.includes('Команда для консоли')));
+ assert.deepEqual(events,['ready','fenix','clean','done']);assert.ok(s.joined);
+ assert.match(diag.report(),/empty_map/);assert.ok(diag.confirmed());
+});
+test('LAN and internet reports use only current console data and fixed reason flags',async t=>{
+ const {game}=await fixture(t),file=path.join(game,'console.log');
+ for(const network of ['lan','internet']){
+  await fs.writeFile(file,'old NETWORK_DISCONNECT_REJECT_SERVERFULL\r\n');
+  const diag=await diagnostic({game,network,role:'fenix',version:'0.4.11',log:path.join(game,'none')});
+  diag.code('cs2');diag.restored();diag.line(ping(0));assert.match(await diag.collect(),/no_new_console/);
+  await fs.appendFile(file,'KOKK_GUARD_411\r\nKOKK_FENIX_411\r\npassword '+pass+' 192.168.10.8\r\n[Client] Disconnecting from server: NETWORK_DISCONNECT_REJECT_BADPASSWORD\r\n');
+  const report=await diag.collect();
+  assert.match(report,/пароль/);assert.match(report,/password_error/);assert.match(report,/guard_cfg/);
+  assert.doesNotMatch(report,/server_full|192\.168|cccccccc|no_new_console/);
+ }
+});
+test('Fenix can diagnose host failure without a console and distinguishes a peer dropping',async t=>{
+ const {game}=await fixture(t);
+ const d=await diagnostic({game,network:'lan',role:'fenix',version:'0.4.11',log:path.join(game,'none')});
+ d.line(ping(0));d.line('time FENIX411 drop peer 134 0\r');assert.doesNotMatch(d.report(),/password_error/);
+ d.line('time FENIX411 drop local 133 0\r');assert.match(d.report(),/lan_reject/);assert.match(d.report(),/drop_before_join/);
+});
+test('model size and fallback reports support CRLF on Windows and horizontal axis information',async t=>{
+ const {game}=await fixture(t);
+ const d=await diagnostic({game,network:'local',role:'build',version:'0.4.11',log:path.join(game,'unused')});
+ d.line('time fort410 size metal 18.00x112.00x112.00 x0.0000\r');
+ d.line('time fort410 fallback metal invalid model\r');
+ d.line('time fort411 size stakes 19.94x112.00x36.02 x1.0000 axis=y\r');
+ d.line('time fort411 stakes custom\r');
+ assert.match(d.report(),/metal=18.00x112.00x112.00\*0.0000/);assert.match(d.report(),/metal_invalid_model/);
+ assert.match(d.report(),/stakes=19.94x112.00x36.02\*1.0000_y/);assert.match(d.report(),/stakes_custom/);
+});

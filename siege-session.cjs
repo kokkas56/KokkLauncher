@@ -26,7 +26,7 @@ async function startSolo({setup,role,launchClient,hasClient,notify,done,delay,no
  };
  await launchClient(setup.clientArgs);
  async function monitor(){
-  let seen=false,misses=0,hinted=false,nextRequest=0,outcome=setup.fenix?'Тренировка FENIX завершена.':'CS2 закрыта. Соло завершено.';
+  let seen=false,misses=0,hinted=false,nextRequest=0,mapSince=null,outcome=setup.fenix?'Тренировка FENIX завершена.':'CS2 закрыта. Соло завершено.';
   for(;;){
    const running=await hasClient(-1).catch(()=>null);
    if(running){if(!seen&&!session.joined)notify('Клиент CS2 запущен. Жду входа на '+(setup.selection?.map||'Dust II')+'…');seen=true;misses=0;diag?.code('cs2')}
@@ -44,6 +44,11 @@ async function startSolo({setup,role,launchClient,hasClient,notify,done,delay,no
       continue;
      }
      seen=true;
+     if(setup.fenix&&!status.local){
+      // A server heartbeat alone is not proof that the listen client joined.
+      mapSince??=now();
+      continue;
+     }
      if(!session.ready){await diag?.collect();await setup.ready();diag?.restored();session.ready=true}
      if(setup.fenix){
       if(status.local&&status.phase==='fenix'){
@@ -60,9 +65,9 @@ async function startSolo({setup,role,launchClient,hasClient,notify,done,delay,no
      }
     }
    }catch(e){if(!hinted){notify('Проверь журнал «Осады». '+e.message);hinted=true}}
-   if(!session.joined&&!hinted&&now()-since>45000){
+   if(!session.joined&&!hinted&&(now()-since>45000||mapSince!==null&&now()-mapSince>=12000)){
     hinted=true;await diag?.collect();
-    notify(setup.fenix?'Жду подтверждения стройки. В меню CS2 воспользуйся кнопкой «Команда для консоли».':(diag?.message()||'Жду входа на Dust II.')+' Если ты в меню, нажми «Команда для консоли» или после выхода выбери «Соло · отдельный сервер».');
+    notify(setup.fenix?(diag?.message()||'Жду подтверждения стройки.')+' Если CS2 в меню, нажми «Команда для консоли» в блоке FENIX.':(diag?.message()||'Жду входа на Dust II.')+' Если ты в меню, нажми «Команда для консоли» или после выхода выбери «Соло · отдельный сервер».');
    }
    await delay(1100);
   }

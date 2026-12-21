@@ -27,7 +27,13 @@ function fenixControls(){
  $('fenixPlay').disabled=busy||!lastStatus.game||!!q.active||!!changedKeys()||!!keyCapture||!card||card.hidden||card.dataset.available==='no'||siegeSelected();
  $('fenixTitle').textContent='FENIX + стройка · '+(lastStatus.mapInfo?.[selectedMap]?.name||selectedMap);
  const key=lastStatus.siegeKeys?.current?.build;
- $('fenixHint').textContent=q.active&&q.fenix?q.message:($('fenixPreset').checked?'Шаблон FENIX':'Твой fenix_kokk.cfg или встроенный FENIX')+' · F6 меню · '+(key?key+' / ':'')+'!build для стройки · постройки до конца раунда.'+($('sessionMode').value==='solo'?'':' Для друзей используются стандартные модели и порт 27016.');
+ $('fenixTools').hidden=!q.fenix&&!q.lastFenix;
+ $('fenixRetry').hidden=!q.fenix||!q.active||!!q.joined;
+ $('fenixInvite').hidden=!q.fenix||!q.joined||!lastStatus.lanReady;
+ $('fenixReport').hidden=!q.report;
+ $('fenixPreset').disabled=!!q.active||busy;
+ $('sessionMode').disabled=!!q.fenix||busy;
+ $('fenixHint').textContent=q.active&&q.fenix?(quickError||q.message):($('fenixPreset').checked?'Шаблон FENIX':'Твой fenix_kokk.cfg или встроенный FENIX')+' · F6 меню · '+(key?key+' / ':'')+'!build для стройки · постройки до конца раунда.'+($('sessionMode').value==='solo'?'':' Для друзей используются стандартные модели и порт 27016.');
 }
 function updateMap(){
  const siege=siegeSelected();
@@ -235,6 +241,9 @@ async function run(fn){if(busy)return;busy=true;for(const b of document.querySel
 for(const id of ['choose','check','install','importPack','rollback','audit','repair','diagnose','appUpdate'])$(id).onclick=()=>run(()=>window.kokk[id]());
 $('mapWorkshop').onclick=()=>run(()=>window.kokk.openWorkshop(selectedMap));
 $('mapRefresh').onclick=()=>run(async()=>({message:'Список карт обновлён.'}));
+$('fenixRetry').onclick=$('quickCopy').onclick;
+$('fenixInvite').onclick=$('quickInvite').onclick;
+$('fenixReport').onclick=$('quickReport').onclick;
 $('sessionMode').onchange=()=>{renderLan(lastStatus);fenixControls()};
 $('fenixPreset').onchange=fenixControls;
 $('fenixPlay').onclick=()=>run(async()=>{

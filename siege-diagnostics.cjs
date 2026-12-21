@@ -4,7 +4,15 @@ const pack=require('./pack.cjs');
 
 // Translate only known events. Do not copy console lines, account details or passwords.
 const checks=[
- ['cfg',/\bKOKK_(?:SOLO_CFG_044|HOST_CFG_045|FENIX_410)\b/i],
+ ['cfg',/\bKOKK_(?:SOLO_CFG_044|HOST_CFG_045|FENIX_41[01])\b/i],
+ ['guard_cfg',/\bKOKK_GUARD_411\b/i],
+ ['server_full',/NETWORK_DISCONNECT_REJECT_SERVERFULL\b|server is full\b/i],
+ ['lan_reject',/NETWORK_DISCONNECT_REJECT_LANRESTRICT\b/i],
+ ['lobby_reject',/NETWORK_DISCONNECT_(?:REJECT_NOLOBBY|DIRECT_CONNECT_RESERVATION|REJECT_INVALIDRESERVATION)\b/i],
+ ['join_timeout',/NETWORK_DISCONNECT_(?:CONNECT_REQUEST_TIMEDOUT|TIMEDOUT|REMOTE_TIMEOUT_CONNECTING)\b/i],
+ ['map_mismatch',/NETWORK_DISCONNECT_CLIENT_(?:NO_MAP|DIFFERENT_MAP|UNABLE_TO_CRC_MAP)\b/i],
+ ['client_mismatch',/NETWORK_DISCONNECT_(?:PURESERVER_MISMATCH|PURESERVER_CLIENTEXTRA|CLIENT_CONSISTENCY_FAIL)\b/i],
+ ['host_disconnect',/\[Client\]\s+Disconnecting from server:\s*NETWORK_DISCONNECT_(?!LOOPDEACTIVATE|LOOP_LEVELLOAD_ACTIVATE|RECONNECTION|DISCONNECT_BY_USER)\w+/i],
  ['core_error',/CoreConfig file not found\.|Failed to parse CoreConfig file|Could not read ['"][^\r\n]{0,380}[\\/]configs[\\/]core(?:\.json)?['"]/i],
  ['core_loaded',/\bCoreConfig loaded\./i],
  ['system_error',/Failed to initialize GameSystem|Failed to initialize CounterStrikeSharp hooks/i],
@@ -20,10 +28,10 @@ const checks=[
  ['css',/\bcounterstrikesharp\b/i],
  ['bridge',/\[KOKK BRIDGE\]/i],
  ['module_error',/(?:error|failed|unable|exception|cannot).{0,180}(?:metamod|counterstrikesharp|kokkbridge|hostfxr|botnav|botcontroller|server\.dll)|(?:metamod|counterstrikesharp|kokkbridge|hostfxr|botnav|botcontroller|server\.dll).{0,180}(?:error|failed|exception|unable)/i],
- ['cfg_error',/(?:couldn.t|failed|unable|cannot|missing).{0,120}kokk_host_/i],
+ ['cfg_error',/(?:couldn.t|failed|unable|cannot|missing).{0,120}kokk_(?:host|join)_/i],
  ['map_error',/(?:failed to (?:start|load) (?:map\b|server for map\b)|map load failed|missing map\b|unable to load map\b|invalid map\b|map ['\x22]?(?:maps[\\/])?de_dust2(?:\.vpk)?['\x22]? (?:was )?not found)/i],
  ['disconnect',/network_discon|disconnect(?:ed|ing) from server|disconnect reason|rejected by server/i],
- ['password_error',/bad password|invalid password|password incorrect|password refused/i],
+ ['password_error',/NETWORK_DISCONNECT_(?:REJECT_BADPASSWORD|BAD_SERVER_PASSWORD)\b|bad password|invalid password|password incorrect|password refused/i],
  ['pure_error',/pure server|verify.*game files|game files.*modified|file does not match/i]
 ];
 async function fileState(file){
@@ -93,24 +101,49 @@ async function diagnostic({game,network,role,version,log,map="de_dust2"}){
     for(const [key,re] of checks)if((key.endsWith('_error')||key==='core_loaded'||key==='runtime_ok')&&re.test(data))code(key);
    }finally{await fh.close()}
   }
-  if(network!=='solo'&&network!=='local')return;
+  if(network!=='solo'&&network!=='local'&&role!=='fenix')return;
   const st=await fileState(consolePath);
   if(!st)return;
   if(st.size<at||prev&&st.ino!==prev.ino&& !flags.has('console'))at=0;
   if(st.size<=at)return;
   const file=await fs.open(consolePath,'r');
   try{
-   const buf=Buffer.alloc(Math.min(st.size-at,512*1024));
+   // A busy startup can add megabytes before the first status report.
+   // Prefer recent disconnects to the oldest shader messages.
+   if(role==='fenix')at=Math.max(at,st.size-2*1024*1024);
+   const buf=Buffer.alloc(Math.min(st.size-at,role==='fenix'?2*1024*1024:512*1024));
    const {bytesRead}=await file.read(buf,0,buf.length,at);
    at+=bytesRead;
    consoleReader(buf.subarray(0,bytesRead));
   }finally{await file.close()}
  }
  function line(s){
-  const model=/^\S+ fort410 (fallback |stock )?(wood|metal|stakes|sandbags|embrasure|ammo|light)(?: custom| |$)/.exec(s);
+  s=s.trimEnd();
+  if(role==='fenix'){
+   const event=/^\S+ FENIX411 (connect|local_full|peer_full|identity_unknown|map_end)\s*$/.exec(s);
+   if(event)code('host_'+event[1]);
+   const drop=/^\S+ FENIX411 drop (local|peer|unknown) (\d{1,3}) ([01])\s*$/.exec(s);
+   if(drop&&Number(drop[2])<=164){
+    const reason=Number(drop[2]);
+    code(drop[1]+'_drop_'+reason);
+    if(drop[1]==='local'){
+     code(drop[3]==='1'?'drop_after_join':'drop_before_join');
+     const detail=({49:'password_error',134:'password_error',135:'server_full',133:'lan_reject',72:'join_timeout',129:'lobby_reject',136:'lobby_reject',50:'lobby_reject',43:'client_mismatch',44:'client_mismatch',62:'client_mismatch',63:'map_mismatch',64:'map_mismatch',65:'map_mismatch'})[reason];
+     if(detail)code(detail);
+    }
+   }
+   const state=/^\S+ HOST40 phase=\w+ map=\S+ private=([01]) players=(\d+) local=0 /.exec(s);
+   if(state){
+    code(state[1]==='1'?'private_ok':'private_wait');
+    code(state[2]==='0'?'empty_map':'no_local_player');
+   }
+  }
+  const model=/^\S+ fort41[01] (fallback |stock )?(wood|metal|stakes|sandbags|embrasure|ammo|light)(?: custom| |$)/.exec(s);
   if(model)code(model[2]+'_'+(model[1]?.trim()||'custom'));
-  const dims=/^\S+ fort410 size (wood|metal|stakes|sandbags|embrasure|ammo|light) ([\d.x]{1,32}) x([\d.]{1,12})$/.exec(s);
-  if(dims)code(dims[1]+'='+dims[2]+'*'+dims[3]);
+  const dims=/^\S+ fort41[01] size (wood|metal|stakes|sandbags|embrasure|ammo|light) ([\d.x]{1,32}) x([\d.]{1,12})(?: axis=([xy]))?$/.exec(s);
+  if(dims)code(dims[1]+'='+dims[2]+'*'+dims[3]+(dims[4]?'_'+dims[4]:''));
+  const failure=/^\S+ fort41[01] fallback (wood|metal|stakes|sandbags|embrasure|ammo|light) (unexpected model|missing hull|invalid model|scale not applied|spawn bespoke)$/.exec(s);
+  if(failure)code(failure[1]+'_'+failure[2].replaceAll(' ','_'));
   if(role==='fenix'&&/^\S+ HOST40 phase=fenix map=\S+ private=1 .*local=1 .*gate=1 /.test(s))code('accepted');
   if(/^\S+ fort49 \w+ custom/.test(s))code('model_spawned');
   if(/^\S+ fort49 stock/.test(s))code('stock_spawned');
@@ -130,6 +163,20 @@ async function diagnostic({game,network,role,version,log,map="de_dust2"}){
  function message(){
   const has=k=>flags.has(k);
   if(has('accepted')||has('build'))return role==='fenix'?'Стройка в тренировке подтверждена.':'Режим подтверждён.';
+  if(role==='fenix'){
+   if(has('password_error'))return 'CS2 отклонила пароль тренировки. Повтори вход командой хоста.';
+   if(has('server_full'))return 'CS2 сообщила, что нет свободного места для подключения.';
+   if(has('lan_reject'))return 'CS2 отклонила подключение из-за ограничений локальной сети.';
+   if(has('lobby_reject'))return 'CS2 отклонила вход из-за лобби или брони места. Выйди из лобби и повтори запуск.';
+   if(has('map_mismatch'))return 'CS2 не нашла карту или обнаружила другую версию карты.';
+   if(has('client_mismatch'))return 'CS2 отклонила подключение при проверке файлов.';
+   if(has('join_timeout'))return 'CS2 не дождалась ответа при входе на карту.';
+   if(has('drop_before_join'))return 'CS2 отключила хоста до завершения входа на карту.';
+   if(has('host_disconnect')||has('drop_after_join'))return 'Клиент CS2 отключился до подтверждения стройки.';
+   if(has('host_map_end'))return 'Карта закрылась до подтверждения стройки.';
+   if(has('no_local_player')&&!has('local'))return 'На карте есть игроки, но KokkBridge не распознал локального хоста.';
+   if(has('empty_map')&&has('gate')&&!has('local'))return 'Карта запущена, но игрок ещё не вошёл.';
+  }
   if(has('request'))return 'Игрок вошёл, подтверждения режима нет.';
   if(has('launch_error'))return 'Не удалось запустить процесс игры или сервера.';
   if(has('gameinfo_changed'))return 'Во время запуска изменилась запись MetaMod в gameinfo.gi.';
@@ -152,7 +199,7 @@ async function diagnostic({game,network,role,version,log,map="de_dust2"}){
   if(has('dust2')&&!has('local')&&!has('client_start'))return 'Dust II открылась, вход игрока не подтверждён.';
   if(has('dust2')&&role!=='fenix'&&role!=='build'&&!has('nav'))return 'Нет подтверждения BotNav.';
   if(has('dust2')&&has('client_start')&&!has('request'))return 'Сервер готов, вход клиента не подтверждён.';
-  if(has('bridge')||has('runtime'))return 'Плагин запустился, Dust II не подтверждена.';
+  if(has('bridge')||has('runtime'))return 'Плагин запустился, загрузка карты не подтверждена.';
   if(has('disconnect'))return 'CS2 сообщила об отключении до запуска режима.';
   if(has('dotnet_loaded'))return 'Среда .NET загружена. Нет ответа KokkBridge.';
   if(has('css_loaded'))return 'CounterStrikeSharp загружен. Запуск .NET не подтверждён.';
@@ -165,7 +212,9 @@ async function diagnostic({game,network,role,version,log,map="de_dust2"}){
   return 'Нет ответа KokkBridge. Загрузка плагина не подтверждена.';
  }
  function report(){
-  return ['KokkLauncher '+version+' | '+start,network+' / '+role+' / '+map+' · '+Math.max(0,Math.floor((Date.now()-Date.parse(start))/1000))+' с',message(),[...flags].join(' ')||'prepared'].join('\r\n');
+  const summary=[...flags];
+  if(role==='fenix'&&!flags.has('console')&&flags.has('cs2'))summary.push('no_new_console');
+  return ['KokkLauncher '+version+' | '+start,network+' / '+role+' / '+map+' · '+Math.max(0,Math.floor((Date.now()-Date.parse(start))/1000))+' с',message(),summary.join(' ')||'prepared'].join('\r\n');
  }
  async function collect(){
   try{await scan()}catch{code('read_error')}
