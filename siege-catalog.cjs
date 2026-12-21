@@ -1,7 +1,7 @@
 'use strict';
 const fs=require('node:fs/promises'),path=require('node:path');
 const {atomicWrite}=require('./pack.cjs');
-const actions=new Set(['wood','metal','stakes','sandbags','embrasure','ammo','light','deck','stairs','ladder','door','closed','narrow','low','mine','dismantle','cancel','text']);
+const actions=new Set(['wood','metal','stakes','sandbags','embrasure','ammo','light','deck','stairs','ladder','door','closed','narrow','low','mine','turret','mortar','dismantle','cancel','text']);
 const channel='siege-catalog-pick';
 function parseRequest(s){
  const m=/^([a-f0-9]{32}) (-1|[0-9]{1,9}) ([0-9]|[1-3][0-9]|40)$/.exec(s);

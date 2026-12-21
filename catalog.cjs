@@ -15,6 +15,8 @@ const cards=[
  ['ammo','Ящик патронов',350,800,'E · до 30 патронов за раз, всего 120'],
  ['light','Сигнальный маяк',250,300,'Направление света показано стрелкой'],
  ['mine','Мина',1,600,'Взводится за 1,5 с · подрыв от врага рядом или выстрела'],
+ ['turret','Турель',450,2000,'Сектор 90° · очередь из четырёх пуль · точнее вблизи'],
+ ['mortar','Миномёт',380,2400,'Сектор 120° · автоогонь по дальним целям · нужна свободная дуга'],
  ['dismantle','Разобрать',0,0,'Без опоры верхние секции обрушатся']
 ];
 const query=new URLSearchParams(location.search);
@@ -50,7 +52,20 @@ function draw(canvas,type){
  const wood=['#b17643','#e6af70','#654530'],steel=['#8395a0','#d3dce0','#455465'],iron=['#47535b','#8c9ca3','#242e35'],olive=['#71784b','#acaf79','#43492d'],gold=['#dda944','#ffdb71','#955423'];
  function bolt(x,y){oval(x,y,1.9,1.9,'#243038');oval(x-.4,y-.6,1.2,1.1,'#c7c9bd')}
  oval(112,111,73,9,'#11191e80');
- if(type!=='dismantle'){
+ if(type==='turret'||type==='mortar'){
+  plate(48,85,101,21,24,iron);plate(54,73,90,12,22,olive);
+  for(const x of [55,88,121,142])bolt(x,95);
+  if(type==='turret'){
+   plate(88,56,30,17,14,steel);plate(64,29,71,29,18,olive);
+   plate(69,34,26,18,4,iron);plate(75,38,10,7,3,gold);
+   plate(110,40,67,9,7,iron);plate(167,37,16,15,7,steel);
+   for(let x=112;x<136;x+=6)line('#111a20',2,x,34,x,39);
+  }else{
+   line('#24333a',8,135,78,123,40);line('#d0dbe0',2,134,78,122,40);
+   c.save();c.translate(88,73);c.rotate(.56);
+   plate(-11,-68,22,76,6,iron);plate(-14,-72,28,12,6,steel);plate(-13,-28,26,9,6,gold);c.restore();
+  }
+ }else if(type!=='dismantle'){
   const img=new Image();
   img.onload=()=>{c.clearRect(0,0,220,130);oval(110,115,type==='stakes'?84:56,7,'#11191e80');c.drawImage(img,0,0,220,130)};
   img.src='fort-kit/'+type+'.png';

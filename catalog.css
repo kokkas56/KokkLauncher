@@ -8,13 +8,13 @@ small{font-size:1.23vw;letter-spacing:.21vw;font-weight:700;color:#e5b775}
 strong{font-size:2.1vw;color:#f6c471}button{font:inherit;color:inherit;cursor:pointer}
 #close{background:#ffffff09;border:1px solid #51606b;border-radius:.5vw;margin-left:2.5vw;font-size:3vw;width:4.1vw;height:4.1vw;line-height:1}
 #close:hover{background:#a63d38}
-main{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:repeat(4,minmax(0,1fr));gap:.86vw}
+main{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));grid-template-rows:repeat(3,minmax(0,1fr));gap:.86vw}
 .card{background:radial-gradient(ellipse at 50% 40%,#40525d,#25323b 72%);position:relative;display:grid;grid-template-rows:minmax(0,1fr) 36%;padding:0;min-width:0;min-height:0;border:1px solid #4a5b67;border-radius:.68vw;overflow:hidden;transition:border-color .12s}
 canvas{min-height:0;min-width:0;width:100%;height:100%;object-fit:contain;transition:transform .14s}
 .card:not(:disabled):hover,.card:focus-visible{background:radial-gradient(ellipse at 50% 44%,#685e49,#3a3933 75%);border-color:#ffca76;outline:1px solid #ffca76}
 .card:not(:disabled):hover canvas{transform:translateY(-.34vw) scale(1.04)}
 .card:disabled{opacity:.52;cursor:default}
-.info{text-align:left;padding:.39vw .8vw;background:#121b22c7;line-height:1.15;font-size:1.39vw;font-weight:600}
+.info{text-align:left;padding:.45vw .5vw;background:#121b22c7;line-height:1.15;font-size:1.26vw;font-weight:600}
 .meta{font-weight:500;display:flex;justify-content:space-between;margin-top:.21vw;line-height:1.1;color:#afbfc9;font-size:1.2vw}
 em{color:#ffd184;font-style:normal;font-weight:700}
 .num,b{color:#d8e1e9;font-weight:600;font-size:1.12vw;padding:.24vw .53vw;border-radius:.3vw;background:#18222c;border:1px solid #52616d}

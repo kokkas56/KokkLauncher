@@ -38,12 +38,13 @@ test('catalog authorizes only its current main frame, consumes a single choice a
  await fs.unlink(ui);await ctl.tick();assert.ok(windows[1].dead);
  await ctl.stop();assert.equal(handler,null);
 });
-test('every selectable blueprint has a thumbnail and an installable mesh',async()=>{
+test('blueprints use installed meshes or built-in emplacements',async()=>{
  const root=path.join(__dirname,'..'),script=await fs.readFile(path.join(root,'catalog.cjs'),'utf8');
  const models=require('../fort-models.cjs').models;
  const cards=[...script.matchAll(/^ \['([a-z]+)','[^']+',(\d+),/gm)].filter(m=>+m[2]);
- assert.equal(cards.length,15);assert.equal(new Set(cards.map(m=>m[1])).size,15);
+ assert.equal(cards.length,17);assert.equal(new Set(cards.map(m=>m[1])).size,17);
  for(const [,kind] of cards){
+  if(['turret','mortar'].includes(kind)){assert.ok(script.includes("type==='"+kind+"'"));continue}
   assert.ok(models.includes(kind==='closed'?'leaf':kind));
   assert.ok((await fs.stat(path.join(root,'fort-kit',kind+'.png'))).size>5000);
  }
@@ -68,5 +69,5 @@ test('Fenix guests on LAN and Radmin get their own temporary catalogue binding',
 test('all blueprints use doubled training prices',async()=>{
  const src=await fs.readFile(path.join(__dirname,'..','catalog.cjs'),'utf8');
  const costs=Object.fromEntries([...src.matchAll(/^ \['([a-z]+)','[^']+',\d+,(\d+),/gm)].map(m=>[m[1],+m[2]]));
- assert.deepEqual(costs,{wood:500,metal:1200,narrow:280,low:280,embrasure:900,door:400,closed:650,deck:400,stairs:600,ladder:200,stakes:400,sandbags:300,ammo:800,light:300,mine:600,dismantle:0});
+ assert.deepEqual(costs,{wood:500,metal:1200,narrow:280,low:280,embrasure:900,door:400,closed:650,deck:400,stairs:600,ladder:200,stakes:400,sandbags:300,ammo:800,light:300,mine:600,turret:2000,mortar:2400,dismantle:0});
 });
