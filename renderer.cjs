@@ -28,7 +28,8 @@ function fenixControls(){
  $('fenixTitle').textContent='FENIX + стройка · '+(lastStatus.mapInfo?.[selectedMap]?.name||selectedMap);
  const key=lastStatus.siegeKeys?.current?.build;
  $('fenixTools').hidden=!q.fenix&&!q.lastFenix;
- $('fenixRetry').hidden=!q.fenix||!q.active||!!q.joined;
+ $('fenixRetry').hidden=!q.fenix||!q.active;
+ $('fenixRetry').textContent=q.joined?'Скопировать перезапуск FENIX':'Команда для консоли';
  $('fenixInvite').hidden=!q.fenix||!q.joined||!lastStatus.lanReady;
  $('fenixReport').hidden=!q.report;
  $('fenixPreset').disabled=!!q.active||busy;
@@ -143,6 +144,7 @@ function drawKeys(){
  $('keySave').disabled=!!locked||!changedKeys()||!!keyCapture;
  $('keyReset').disabled=$('keyLeave').disabled=!!locked;
  $('keyCancel').disabled=!!locked||!changedKeys()&&!keyCapture;
+ $('quickFenix').disabled=busy||!lastStatus.game||!!lastStatus.siegeSession?.active||!!keyCapture||!!changedKeys();
  for(const b of document.querySelectorAll('[data-role]'))b.disabled=busy||!lastStatus.game||!!(lastStatus.siegeSession?.active&&(!lastStatus.siegeSession.joined||lastStatus.siegeSession.fenix))||!!keyCapture||!!changedKeys();
 }
 function editKeys(s){
@@ -211,10 +213,19 @@ function renderQuick(s){
  $('quickLog').hidden=!q.log;
  $('quickStop').hidden=!q.active||!!q.solo;
  $('joinSubmit').disabled=busy||!s.game||!!q.active||!!changedKeys()||!!keyCapture;
- $('quickStatus').textContent=quickError||q.message||(!s.game?'Выбери папку CS2 в настройках.':'Стройка без волн · выбор мышью · колесо ±5° · R 90° · ЛКМ поставить · ПКМ отменить');
+ $('quickStatus').textContent=quickError||q.message||(!s.game?'Выбери папку CS2 в настройках.':'Стройка — песочница. FENIX + стройка — тренировка в клиенте CS2 с меню на F6.');
  if(q.active)for(const id of ['play','choose','install','supply','ordinary','importPack','repair','rollback','appUpdate'])$(id).disabled=true;
 }
 function render(s){$('gameStatus').textContent=s.game?'Найдено ✓':'Не найдено';$('folder').textContent=s.game||'CS2 не найдена';$('version').textContent=s.installed||'Не установлена';$('release').textContent=(s.packCheckError?'Ошибка проверки: '+s.packCheckError+'\n':'')+(s.latest?(s.latest===s.installed?'Актуальная версия: ':'Доступно: ')+s.latest+'\n'+(s.notes||''):s.packCheckError?'Статус релиза неизвестен':'Нет опубликованной стабильной сборки');$('appVersion').textContent='Лаунчер '+(s.appVersion||'');$('install').disabled=busy||!s.game||!s.latest;$('play').disabled=busy||!s.game||!s.installed;$('importPack').disabled=busy||!s.game;$('rollback').disabled=busy||!s.installed;$('audit').disabled=busy||!s.installed;$('repair').disabled=busy||!s.installed;$('diagnose').disabled=busy||!s.game;$('publish').disabled=busy||!$('reviewed').checked;initProfile(s);initTraining(s);renderMaps(s);renderLan(s);renderQuick(s);$('trainingDelete').disabled=busy||!$('trainingPreset').value.startsWith('custom:');}
+$('quickFenix').onclick=()=>run(async()=>{
+ quickError='';quickBusy=true;
+ const mode=$('quickMode').value;
+ const network=mode==='local'?'solo':mode;
+ $('quickStatus').textContent='FENIX · открываю Dust II в клиенте CS2…';
+ try{return await window.kokk.quickSiege('fenix',network,{map:'de_dust2',settings:$('fenixPreset').checked?readTraining():null})}
+ catch(e){quickError=e.message;throw e}
+ finally{quickBusy=false}
+});
 for(const button of document.querySelectorAll('[data-role]'))button.onclick=()=>run(async()=>{
  quickError='';quickBusy=true;
  $('quickStatus').textContent='Готовлю запуск…';

@@ -182,8 +182,10 @@ test('Fenix uses the host config in the game client and reserves F6 for its menu
   assert.ok(p.solo&&p.fenix);assert.equal(p.args.length,0);
   assert.ok(p.clientArgs.includes('cs_office')&&p.clientArgs.includes('-insecure'));
   assert.doesNotMatch(p.clientArgs.join(' '),/-dedicated|de_dust2|cccccccc/);
-  assert.match(p.config,/sv_cheats 1[\s\S]*bind c css_kokk_construct[\s\S]*exec_async fenix_kokk/);
-  assert.doesNotMatch(p.config,/bind f6|bot_kick|mp_restartgame|kokk_rolewheel|kokk_revive/i);
+  assert.match(p.config,/sv_cheats 1[\s\S]*alias fenix_begin echo[\s\S]*bind F6 fenix_menu[\s\S]*bind c css_kokk_construct[\s\S]*KOKK_FENIX_END_412/);
+  assert.doesNotMatch(p.config,/exec_async fenix_kokk|bot_kick|mp_restartgame|kokk_rolewheel|kokk_revive/i);
+  assert.deepEqual(p.clientArgs.slice(-2),['+exec_async','host']);
+  assert.equal(p.reload,'sv_cheats 1; exec_async host');
   assert.equal(p.guard.includes(pass),net!=='solo');
   assert.equal(p.config.includes('sv_lan 0'),net==='internet');
  }
@@ -217,14 +219,14 @@ test('Fenix provides matching host credentials before map and retries without co
   const p=await require('../siege-server.cjs').fenixParameters(game,'',network,pass,keys.defaults,'host.cfg','guard.cfg',{map:'de_dust2'});
   assert.ok(!p.clientArgs.join(' ').includes(pass)&&!p.retry.includes(pass));
   if(network==='solo'){
-   assert.equal(p.guard,'');assert.doesNotMatch(p.config,/password/);assert.equal(p.retry,'map de_dust2; exec_async host.cfg');continue;
+   assert.equal(p.guard,'');assert.doesNotMatch(p.config,/password/);assert.equal(p.retry,'map de_dust2; exec_async host');continue;
   }
   for(const payload of [p.guard,p.config]){
    assert.ok(payload.includes('password "'+pass+'"\r\nsv_password "'+pass+'"'));
    assert.ok(payload.includes('sv_lan '+Number(network==='lan')));
   }
   assert.ok(p.clientArgs.indexOf('guard.cfg')>0&&p.clientArgs.indexOf('guard.cfg')<p.clientArgs.indexOf('+map'));
-  assert.equal(p.retry,'exec guard.cfg; map de_dust2; exec_async host.cfg');
+  assert.equal(p.retry,'exec guard.cfg; map de_dust2; exec_async host');
  }
 });
 test('Fenix keeps waiting when the map is ready without a host and permits a retry',async t=>{
@@ -272,4 +274,25 @@ test('model size and fallback reports support CRLF on Windows and horizontal axi
  d.line('time fort411 stakes custom\r');
  assert.match(d.report(),/metal=18.00x112.00x112.00\*0.0000/);assert.match(d.report(),/metal_invalid_model/);
  assert.match(d.report(),/stakes=19.94x112.00x36.02\*1.0000_y/);assert.match(d.report(),/stakes_custom/);
+});
+test('FENIX activation and menu binding are separate from joining a training server',async t=>{
+ const {game}=await fixture(t),log=path.join(game,'absent.log');
+ const d=await require('../siege-diagnostics.cjs').diagnostic({game,network:'solo',role:'fenix',version:'0.4.12',log});
+ d.line(ping(1).replace('phase=waiting','phase=fenix'));
+ assert.match(d.report(),/Нет отметки/);
+ await fs.appendFile(path.join(game,'console.log'),'KOKK_FENIX_412\r\nKOKK_FENIX_END_412\r\nKOKK_F6_BIND_412\r\n');
+ const report=await d.collect();
+ assert.match(report,/привязки F6/);
+ assert.match(report,/fenix_end/);
+ assert.match(report,/f6_bind/);
+});
+test('module diagnostics accept the new pieces without copying raw asset messages',async t=>{
+ const {game}=await fixture(t);
+ const d=await require('../siege-diagnostics.cjs').diagnostic({game,network:'local',role:'build',version:'0.4.12',log:path.join(game,'absent')});
+ for(const name of ['stairs','ladder','deck','narrow','low','closed','door','leaf']){
+  d.line('time fort412 '+name+' custom');
+  assert.ok(d.report().includes(name+'_custom'));
+ }
+ d.line('time fort412 fallback door invalid model private');
+ assert.doesNotMatch(d.report(),/private/);
 });

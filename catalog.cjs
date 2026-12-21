@@ -1,13 +1,20 @@
 'use strict';
 const cards=[
- ['wood','Деревянная стена',350,250],
- ['metal','Стальная стена',1000,600],
- ['stakes','Колья',200,200],
- ['sandbags','Мешки с песком',500,150],
- ['embrasure','Бойница',600,450],
- ['ammo','Ящик патронов',200,400],
- ['light','Сигнальный маяк',100,150],
- ['dismantle','Разобрать',0,0]
+ ['wood','Деревянная стена',1000,250,'Цельная секция · наведи на край для стыка'],
+ ['metal','Стальная стена',3000,600,'Защита от прострела'],
+ ['narrow','Узкая стена',550,140,'Половина ширины · для узких промежутков'],
+ ['low','Низкая стена',550,140,'Половина высоты · укрытие для стрельбы'],
+ ['embrasure','Бойница',1800,450,'Огонь через окно'],
+ ['door','Дверной проём',850,200,'Открытый проход'],
+ ['closed','Стена с дверью',1100,325,'Нажми E рядом, чтобы открыть или закрыть'],
+ ['deck','Перекрытие',850,200,'Наведи на стену для второго этажа или на край настила для продолжения'],
+ ['stairs','Ступени',900,300,'Восемь ступеней · стрелка показывает подъём'],
+ ['ladder','Лестница',400,100,'Удерживай E лицом к лестнице'],
+ ['stakes','Колья',400,200,'Наносят урон на остриях'],
+ ['sandbags','Мешки с песком',800,150,'Низкое укрытие'],
+ ['ammo','Ящик патронов',350,400,'E · до 30 патронов за раз, всего 120'],
+ ['light','Сигнальный маяк',250,150,'Направление света показано стрелкой'],
+ ['dismantle','Разобрать',0,0,'Без опоры верхние секции обрушатся']
 ];
 const query=new URLSearchParams(location.search);
 const cash=Number(query.get('cash')),left=Number(query.get('left')),practice=cash===-1;
@@ -49,11 +56,16 @@ function draw(canvas,type){
   c.translate(110,64);c.rotate(.7);plate(-6,-34,13,88,4,wood);plate(-35,-43,67,24,7,steel);plate(-32,-42,10,24,3,iron);plate(21,-42,10,24,3,iron);plate(-7,21,15,34,3,iron);
  }
 }
-for(const [i,[kind,label,hp,price]] of cards.entries()){
+const numKeys='1234567890';
+const hint=$('#tip'),neutral='Край стены — стык · верх — второй ряд';
+hint.textContent=neutral;
+for(const [i,[kind,label,hp,price,help]] of cards.entries()){
  const b=document.createElement('button');b.className='card';b.disabled=!!hp&&(left<=0||!practice&&cash<price);
- b.innerHTML='<span class="num">'+(i+1)+'</span><canvas aria-hidden="true"></canvas><div class="info">'+label+'<div class="meta">'+(hp?hp+' HP':'Свою постройку в прицеле')+'<em>'+(!practice&&hp?'$'+price:'')+'</em></div></div>';
+ b.title=help;b.onmouseenter=b.onfocus=()=>hint.textContent=help;
+ b.onmouseleave=b.onblur=()=>hint.textContent=neutral;
+ b.innerHTML=(i<10?'<span class="num">'+numKeys[i]+'</span>':'')+'<canvas aria-hidden="true"></canvas><div class="info">'+label+'<div class="meta">'+(hp?hp+' HP':'Свою постройку в прицеле')+'<em>'+(!practice&&hp?'$'+price:'')+'</em></div></div>';
  draw(b.querySelector('canvas'),kind);b.onclick=()=>pick(kind);$('main').append(b);
 }
 $('#close').onclick=()=>pick('cancel');
-window.addEventListener('keydown',e=>{if(!e.repeat){if(e.key==='Escape')pick('cancel');if(/^[1-8]$/.test(e.key))$('main').children[Number(e.key)-1].click()}});
+window.addEventListener('keydown',e=>{if(!e.repeat){if(e.key==='Escape')pick('cancel');if(/^[0-9]$/.test(e.key))$('main').children[numKeys.indexOf(e.key)].click()}});
 window.addEventListener('contextmenu',e=>{e.preventDefault();pick('cancel')});

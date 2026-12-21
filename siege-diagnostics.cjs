@@ -4,7 +4,10 @@ const pack=require('./pack.cjs');
 
 // Translate only known events. Do not copy console lines, account details or passwords.
 const checks=[
- ['cfg',/\bKOKK_(?:SOLO_CFG_044|HOST_CFG_045|FENIX_41[01])\b/i],
+ ['cfg',/\bKOKK_(?:SOLO_CFG_044|HOST_CFG_045|FENIX_41[012])\b/i],
+ ['fenix_end',/\bKOKK_FENIX_END_412\b/],
+ ['f6_bind',/\bKOKK_F6_BIND_412\b/],
+ ['fenix_unknown',/unknown command.{0,12}fenix_menu\b/i],
  ['guard_cfg',/\bKOKK_GUARD_411\b/i],
  ['server_full',/NETWORK_DISCONNECT_REJECT_SERVERFULL\b|server is full\b/i],
  ['lan_reject',/NETWORK_DISCONNECT_REJECT_LANRESTRICT\b/i],
@@ -138,11 +141,11 @@ async function diagnostic({game,network,role,version,log,map="de_dust2"}){
     code(state[2]==='0'?'empty_map':'no_local_player');
    }
   }
-  const model=/^\S+ fort41[01] (fallback |stock )?(wood|metal|stakes|sandbags|embrasure|ammo|light)(?: custom| |$)/.exec(s);
+  const model=/^\S+ fort41[012] (fallback |stock )?(wood|metal|stakes|sandbags|embrasure|ammo|light|deck|stairs|ladder|door|low|narrow|closed|leaf)(?: custom| |$)/.exec(s);
   if(model)code(model[2]+'_'+(model[1]?.trim()||'custom'));
-  const dims=/^\S+ fort41[01] size (wood|metal|stakes|sandbags|embrasure|ammo|light) ([\d.x]{1,32}) x([\d.]{1,12})(?: axis=([xy]))?$/.exec(s);
+  const dims=/^\S+ fort41[012] size (wood|metal|stakes|sandbags|embrasure|ammo|light|deck|stairs|ladder|door|low|narrow|closed|leaf) ([\d.x]{1,32}) x([\d.]{1,12})(?: axis=([xy]))?$/.exec(s);
   if(dims)code(dims[1]+'='+dims[2]+'*'+dims[3]+(dims[4]?'_'+dims[4]:''));
-  const failure=/^\S+ fort41[01] fallback (wood|metal|stakes|sandbags|embrasure|ammo|light) (unexpected model|missing hull|invalid model|scale not applied|spawn bespoke)$/.exec(s);
+  const failure=/^\S+ fort41[012] fallback (wood|metal|stakes|sandbags|embrasure|ammo|light|deck|stairs|ladder|door|low|narrow|closed|leaf) (unexpected model|missing hull|invalid model|scale not applied|spawn bespoke)$/.exec(s);
   if(failure)code(failure[1]+'_'+failure[2].replaceAll(' ','_'));
   if(role==='fenix'&&/^\S+ HOST40 phase=fenix map=\S+ private=1 .*local=1 .*gate=1 /.test(s))code('accepted');
   if(/^\S+ fort49 \w+ custom/.test(s))code('model_spawned');
@@ -162,7 +165,11 @@ async function diagnostic({game,network,role,version,log,map="de_dust2"}){
  }
  function message(){
   const has=k=>flags.has(k);
-  if(has('accepted')||has('build'))return role==='fenix'?'Стройка в тренировке подтверждена.':'Режим подтверждён.';
+  if(role==='fenix'&&has('accepted')){
+   if(has('fenix_unknown'))return 'Стройка подтверждена. CS2 не распознала fenix_menu. Перезапусти FENIX.';
+   return has('f6_bind')?'Стройка подтверждена. Выполнена строка привязки F6.':has('fenix_end')?'Стройка подтверждена. Конфиг выполнен, проверь F6.':'Стройка подтверждена. Нет отметки о завершении конфига FENIX.';
+  }
+  if(has('accepted')||has('build'))return 'Режим подтверждён.';
   if(role==='fenix'){
    if(has('password_error'))return 'CS2 отклонила пароль тренировки. Повтори вход командой хоста.';
    if(has('server_full'))return 'CS2 сообщила, что нет свободного места для подключения.';

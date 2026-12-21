@@ -1,10 +1,10 @@
 'use strict';
 const fs=require('node:fs/promises'),path=require('node:path');
 const {atomicWrite}=require('./pack.cjs');
-const actions=new Set(['wood','metal','stakes','sandbags','embrasure','ammo','light','dismantle','cancel','text']);
+const actions=new Set(['wood','metal','stakes','sandbags','embrasure','ammo','light','deck','stairs','ladder','door','closed','narrow','low','dismantle','cancel','text']);
 const channel='siege-catalog-pick';
 function parseRequest(s){
- const m=/^([a-f0-9]{32}) (-1|[0-9]{1,9}) ([0-9]|1[0-2])$/.exec(s);
+ const m=/^([a-f0-9]{32}) (-1|[0-9]{1,9}) ([0-9]|[1-3][0-9]|40)$/.exec(s);
  return m?{id:m[1],cash:m[2],left:m[3]}:null;
 }
 function startCatalog({dir,selection,modelMode='missing'},{ipcMain,BrowserWindow,screen},notice){
@@ -40,7 +40,7 @@ function startCatalog({dir,selection,modelMode='missing'},{ipcMain,BrowserWindow
   dismiss();active=data.id;
   try{
    const a=screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
-   const scale=Math.min(1,a.width/940,a.height/620),width=Math.round(900*scale),height=Math.round(566*scale);
+   const scale=Math.min(1,a.width/1140,a.height/816),width=Math.round(1100*scale),height=Math.round(770*scale);
    const target=win=new BrowserWindow({x:Math.round(a.x+(a.width-width)/2),y:Math.round(a.y+(a.height-height)/2),
     width,height,frame:false,resizable:false,show:false,skipTaskbar:true,alwaysOnTop:true,backgroundColor:'#141b21',
     webPreferences:{preload:path.join(__dirname,'catalog-preload.cjs'),sandbox:true,contextIsolation:true,nodeIntegration:false}});

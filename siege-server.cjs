@@ -6,8 +6,8 @@ const pack=require('./pack.cjs'),sessions=require('./private-session.cjs');
 const {toggleMetaMod}=require('./game-mode.cjs');
 const packHash='e1a8f1ce24e670031637e6fe5ac794e6d80806a05f9939c5eecbbcd1744dad13';
 const pluginHashes={
- 'KokkBridge.dll':'04bca386eb69e609d0340472c14ca4cc2ce20da4522cc994f60a39a946f4f08c',
- 'KokkBridge.deps.json':'f55c3abaeb6e9de34649bf54cdadf22547ef8e1e7b94bc4beabe7d59d2bafc98'
+ 'KokkBridge.dll':'fc31a38edfac9be4df3787623bd85861b6a7288aea5566e0e9f6df76937ae5cd',
+ 'KokkBridge.deps.json':'4d3ff8056be91e2508d3048996614671b7d6244276d1ddffae44f19e502cf9a8'
 };
 const plugin='addons/counterstrikesharp/plugins/KokkBridge';
 const port=27016;
@@ -204,30 +204,34 @@ async function fenixParameters(game,resources,network,pass,bind,host,guard,selec
  const launch=maps.launchArgs(map,workshopId,internalName,shared);
  const source=path.join(game,'cfg','fenix_kokk.cfg'),info=await stat(source);
  if(info&&(!info.isFile()||info.size>2097152||!info.size))throw Error('Проверь fenix_kokk.cfg в папке cfg.');
- let commands='exec_async fenix_kokk';
- if(!info||settings!==null){
-  let raw;
-  if(info)raw=await fs.readFile(source,'utf8');
-  else{
-   // prepare() has already verified the full training archive at mount.
-   const zip=path.join(resources,'siege.zip');
-   if(await pack.fileHash(zip)!==packHash)throw Error('Повреждён пакет FENIX');
-   raw=new (require('adm-zip'))(zip).readAsText('payload/cfg/fenix_kokk.cfg');
-  }
-  if(!raw||raw.includes('\uFFFD'))throw Error('Проверь кодировку fenix_kokk.cfg');
-  commands=settings===null?raw.replace(/^\uFEFF/,''):training.render(raw,settings);
+ // One client-side async file. Nested exec_async can leave CS2 with just the
+ // wrapper running and no aliases. The user's original file is never edited.
+ let raw;
+ if(info)raw=await fs.readFile(source,'utf8');
+ else{
+  const zip=path.join(resources,'siege.zip');
+  if(await pack.fileHash(zip)!==packHash)throw Error('Повреждён пакет FENIX');
+  const bundled=new (require('adm-zip'))(zip);
+  raw=bundled.readAsText('payload/cfg/fenix_kokk.cfg');
  }
- // Only the build and buy keys are requested. Preserve F6 and the regular command wheels.
+ if(!raw||raw.includes('\uFFFD')||raw.includes('\0'))throw Error('Проверь кодировку fenix_kokk.cfg');
+ const commands=settings===null?raw.replace(/^\uFEFF/,''):training.render(raw,settings);
+ const stem=host.replace(/\.cfg$/i,'');
+ if(!/^[a-z0-9_]+$/i.test(stem))throw Error('Имя конфига FENIX');
+ const menu=/^\s*alias\s+"?fenix_menu"?\s+/im.test(commands);
+ const f6=menu?['bind F6 fenix_menu']:[''];
  const bindings=['buy','build'].filter(id=>bind[id]).map(id=>'bind '+bind[id].toLowerCase()+' '+(id==='buy'?'buymenu':'css_kokk_construct'));
  // In a listen game both ends run in CS2. Arm the local client as well as the
  // server before +map, including when a previous server left a different password.
  const protect=(shared?'password "'+pass+'"\r\nsv_password "'+pass+'"\r\n':'')+'sv_lan '+Number(lan)+'\r\n';
- const config=protect+['echo KOKK_FENIX_411','sv_cheats 1','mp_bot_ai_bt ""',...bindings,commands,''].join('\r\n');
+ const config=protect+['echo KOKK_FENIX_412','sv_cheats 1','mp_bot_ai_bt ""',commands,...f6,...bindings,
+    'echo KOKK_FENIX_END_412',...(menu?['echo KOKK_F6_BIND_412']:[]),''].join('\r\n');
  const args=['-applaunch','730','-condebug','-insecure','-maxplayers_override','32',
   ...(shared?['-port',String(port),'+exec',guard]:['-ip','127.0.0.1']),
-  '+sv_lan',String(Number(lan)),'+game_type',type,'+game_mode',mode,'+sv_cheats','1',...launch,'+exec_async',host];
+  '+sv_lan',String(Number(lan)),'+game_type',type,'+game_mode',mode,'+sv_cheats','1',...launch,'+exec_async',stem];
  return {solo:true,fenix:true,selection,config,guard:shared?protect+'echo KOKK_GUARD_411\r\n':'',args:[],clientArgs:args,
-   retry:(shared?'exec '+guard+'; ':'')+launch.join(' ').slice(1)+'; exec_async '+host,join:'',connect:''};
+   reload:'sv_cheats 1; exec_async '+stem,
+   retry:(shared?'exec '+guard+'; ':'')+launch.join(' ').slice(1)+'; exec_async '+stem,join:'',connect:''};
 }
 async function prepare(game,resources,network,pass,bind,progress,assertIdle,selection=null){
  validate('build',network,bind);
@@ -253,7 +257,7 @@ async function prepare(game,resources,network,pass,bind,progress,assertIdle,sele
   await pack.atomicWrite(keyFile,bind.build);
   await pack.atomicWrite(catalog[0],'1');
   const modelMode=await kit.prepareModels(p,network,progress);
-  if(modelMode==='custom')await pack.atomicWrite(modelsFile,'fort0410');
+  if(modelMode==='custom')await pack.atomicWrite(modelsFile,'fort0412');
   progress(kit.status[modelMode]);
   if(network==='internet')await pack.atomicWrite(net,sessions.internetMarker(pass));
   if(network==='lan'||network==='local')await pack.atomicWrite(lan,'private-lan-v1');

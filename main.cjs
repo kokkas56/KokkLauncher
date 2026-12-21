@@ -413,6 +413,11 @@ else app.whenReady().then(async()=>{
  });
  bind('siege-connect',async()=>{
   if(dedicated?.setup.solo){
+   if(dedicated.joined&&dedicated.setup.fenix){
+    clipboard.writeText(dedicated.setup.reload);
+    dedicated.setup.diag?.code('reload_copied');
+    return {message:'Вставь в консоль CS2 на карте. FENIX запустится заново, возможен рестарт раунда.'};
+   }
    if(dedicated.joined)throw Error('Вход на карту уже подтверждён.');
    if(dedicated.setup.fenix)dedicated.setup.diag?.code('retry_copied');
    clipboard.writeText(dedicated.setup.retry);

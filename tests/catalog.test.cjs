@@ -5,8 +5,9 @@ const {EventEmitter}=require('node:events');
 const {parseRequest,startCatalog}=require('../siege-catalog.cjs');
 const id='1'.repeat(32);
 test('catalog permits only known session format and bounds',()=>{
+ assert.equal(parseRequest(id+' -1 40').left,'40');
  assert.deepEqual(parseRequest(id+' -1 12'),{id,cash:'-1',left:'12'});
- for(const v of ['bad -1 12',id+' -2 0',id+' 0 13',id+' 1 4;exit',id+' 0 -1'])assert.equal(parseRequest(v),null);
+ for(const v of ['bad -1 12',id+' -2 0',id+' 0 41',id+' 1 4;exit',id+' 0 -1'])assert.equal(parseRequest(v),null);
 });
 test('catalog authorizes only its current main frame, consumes a single choice and closes with session',async t=>{
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'kokk-shop-'));
@@ -36,4 +37,16 @@ test('catalog authorizes only its current main frame, consumes a single choice a
  assert.equal(windows.length,2);
  await fs.unlink(ui);await ctl.tick();assert.ok(windows[1].dead);
  await ctl.stop();assert.equal(handler,null);
+});
+test('every selectable blueprint has a thumbnail and an installable mesh',async()=>{
+ const root=path.join(__dirname,'..'),script=await fs.readFile(path.join(root,'catalog.cjs'),'utf8');
+ const models=require('../fort-models.cjs').models;
+ const cards=[...script.matchAll(/^ \['([a-z]+)','[^']+',(\d+),/gm)].filter(m=>+m[2]);
+ assert.equal(cards.length,14);assert.equal(new Set(cards.map(m=>m[1])).size,14);
+ for(const [,kind] of cards){
+  assert.ok(models.includes(kind==='closed'?'leaf':kind));
+  assert.ok((await fs.stat(path.join(root,'fort-kit',kind+'.png'))).size>5000);
+ }
+ assert.equal(+cards.find(m=>m[1]==='wood')[2],1000);
+ assert.equal(+cards.find(m=>m[1]==='metal')[2],3000);
 });

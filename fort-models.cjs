@@ -3,8 +3,8 @@ const fs=require('node:fs/promises'),path=require('node:path');
 const exec=require('node:util').promisify(require('node:child_process').execFile);
 const AdmZip=require('adm-zip');
 const pack=require('./pack.cjs');
-const kit='kokk_siege_0410',sha='2ab08b50bf1af825b37e1fca4b7d871aa38975f76571b28862fe81f17c12f47c';
-const models=['wood','metal','stakes','embrasure','ammo','light','sandbags'];
+const kit='kokk_siege_0412',sha='8bc1e84d04d9d3a88d8bafaf410d466e814ab9972e26f9ea72688f8c817e59dd';
+const models=['wood','metal','stakes','embrasure','ammo','light','sandbags','deck','stairs','door','ladder','narrow','low','leaf'];
 const status={
  custom:'Модели построек',shared:'Сетевая игра · стандартные модели',missing:'Стандартные модели · нет Resource Compiler',failed:'Стандартные модели · ошибка сборки'
 };
@@ -19,7 +19,7 @@ function paths(p){
   src:path.join(p.work,'content','csgo','models',kit),bin:path.join(path.dirname(p.exe),'resourcecompiler.exe')};
 }
 async function owned(dir){
- const marker=path.join(dir,'.kokk-0410');
+ const marker=path.join(dir,'.kokk-0412');
  return (await stat(dir))?.isDirectory()&&(await stat(marker))?.isFile()&&await fs.readFile(marker,'utf8')===sha;
 }
 async function hasResources(dir){
@@ -54,7 +54,7 @@ async function prepareModels(p,network,progress,run=exec){
   }else{
    if(await stat(cache))throw Error('Каталог кэша занят');
    await directory(live);
-   await fs.writeFile(path.join(live,'.kokk-0410'),sha,{flag:'wx'});
+   await fs.writeFile(path.join(live,'.kokk-0412'),sha,{flag:'wx'});
   }
   if(!(await stat(bin))?.isFile())return 'missing';
   const zip=path.join(__dirname,'server','fort-kit.zip');
@@ -63,7 +63,7 @@ async function prepareModels(p,network,progress,run=exec){
   for(const name of ['content','csgo','models']){base=path.join(base,name);await directory(base)}
   if(!await stat(src)){
    await directory(src);
-   await fs.writeFile(path.join(src,'.kokk-0410'),sha,{flag:'wx'});
+   await fs.writeFile(path.join(src,'.kokk-0412'),sha,{flag:'wx'});
   }
   if(!await owned(src))throw Error('Чужая папка исходников');
   for(const entry of new AdmZip(await fs.readFile(zip)).getEntries()){
@@ -72,9 +72,9 @@ async function prepareModels(p,network,progress,run=exec){
    if(st){if(!st.isFile()||!(await fs.readFile(target)).equals(bytes))throw Error('Изменённый исходник '+entry.entryName)}
    else await fs.writeFile(target,bytes,{flag:'wx'});
   }
-  await pack.atomicWrite(note,'Kokk · 0.4.10\n');
+  await pack.atomicWrite(note,'Kokk · 0.4.12\n');
   for(const [i,name] of ['siege.vmat',...models.map(n=>n+'.vmdl')].entries()){
-   progress('Собираю модели построек · '+(i+1)+'/8');
+   progress('Собираю модели построек · '+(i+1)+'/'+(models.length+1));
    const args=['-game',p.game,'-i',path.join(src,name)];
    const result=await run(bin,args,{cwd:path.dirname(bin),windowsHide:true,timeout:45000,maxBuffer:4*1024*1024});
    await fs.appendFile(note,(name+'\n'+result.stdout+'\n'+result.stderr+'\n').slice(-16384));
